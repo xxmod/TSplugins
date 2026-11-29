@@ -1,0 +1,12 @@
+build/
+dist/
+third_party/
+*.obj
+*.pdb
+*.exp
+*.lib
+*.exe
+*.dll
+*.ts3_plugin
+.vs/
+out/

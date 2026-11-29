@@ -1,0 +1,241 @@
+#include "config.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <charconv>
+#include <fstream>
+#include <sstream>
+
+namespace ts3steam {
+
+namespace {
+
+std::string_view TrimLeft(std::string_view sv) {
+    while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t' || sv.front() == '\r')) {
+        sv.remove_prefix(1);
+    }
+    return sv;
+}
+
+std::string_view TrimRight(std::string_view sv) {
+    while (!sv.empty() && (sv.back() == ' ' || sv.back() == '\t' || sv.back() == '\r')) {
+        sv.remove_suffix(1);
+    }
+    return sv;
+}
+
+std::string_view Trim(std::string_view sv) {
+    return TrimRight(TrimLeft(sv));
+}
+
+std::string ToLowerAscii(std::string_view sv) {
+    std::string out;
+    out.reserve(sv.size());
+    for (unsigned char c : sv) {
+        out.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return out;
+}
+
+bool ParseBool(std::string_view sv, bool fallback) {
+    const std::string lower = ToLowerAscii(Trim(sv));
+    if (lower == "1" || lower == "true" || lower == "yes" || lower == "on") {
+        return true;
+    }
+    if (lower == "0" || lower == "false" || lower == "no" || lower == "off") {
+        return false;
+    }
+    return fallback;
+}
+
+bool ParseUint32(std::string_view sv, uint32_t& out) {
+    sv = Trim(sv);
+    if (sv.empty()) {
+        return false;
+    }
+    const char* begin = sv.data();
+    const char* end = sv.data() + sv.size();
+    auto res = std::from_chars(begin, end, out);
+    return res.ec == std::errc{} && res.ptr == end;
+}
+
+} // namespace
+
+std::string DefaultConfigContent() {
+    return
+        "; TeamSpeak 3 Steam Game Status 插件配置文件 (UTF-8)\n"
+        "; 修改后可在 TS3 菜单 \"插件 -> Steam Game Status -> 重新加载配置\" 立即生效。\n"
+        "\n"
+        "[General]\n"
+        "; 是否启用自动改名 (true / false)\n"
+        "enabled=true\n"
+        "; 昵称与游戏名之间的分隔符（保留前后空格，默认 \" - \"）\n"
+        "separator= - \n"
+        "; TS3 昵称最大字符数（默认 30，不建议超过服务端允许上限）\n"
+        "max_length=30\n"
+        "; 游戏名超长截断时是否在末尾加省略号 \"…\" (true / false)\n"
+        "truncate_ellipsis=false\n"
+        "; 状态变化防抖时间（毫秒），防止游戏闪退/重连时高频改名被服务器限流\n"
+        "debounce_ms=1000\n"
+        "; 未能在 Steam 清单中找到游戏名时是否显示为 Steam#<AppID> (true / false)\n"
+        "fallback_unknown_app=false\n"
+        "\n"
+        "[IgnoreAppIds]\n"
+        "; 忽略的 Steam 工具或壁纸软件，格式：AppID=备注名\n"
+        "431960=Wallpaper Engine\n"
+        "993090=Lossless Scaling\n"
+        "629520=Soundpad\n"
+        "250820=SteamVR\n"
+        "\n"
+        "[Aliases]\n"
+        "; 自定义游戏简称，格式：SteamAppID=显示名称（优先于 Steam 原名）\n"
+        "730=CS2\n"
+        "570=Dota 2\n"
+        "578080=PUBG\n"
+        "1172470=Apex\n"
+        "271590=GTA V\n"
+        "359550=R6S\n"
+        "252490=Rust\n"
+        "1086940=BG3\n"
+        "2358720=\xE9\xBB\x91\xE7\xA5\x9E\xE8\xAF\x9D:\xE6\x82\x9F\xE7\xA9\xBA\n";
+}
+
+PluginConfig ParseConfigString(std::string_view content) {
+    PluginConfig cfg;
+    // 默认忽略列表仅在未出现 [IgnoreAppIds] 节时保留？不，空构造默认为空，
+    // 若用户删空了 [IgnoreAppIds] 节则按配置文件为准；若首次创建文件则会写入默认四项。
+    // 为防传入部分配置时没有 [IgnoreAppIds] 节，这里若根本没看到 [IgnoreAppIds] 节再保留空或默认？
+    // 为了可预测性：ParseConfigString 严格解析文本，默认值在 DefaultConfigContent 中提供。
+
+    if (content.size() >= 3 &&
+        static_cast<unsigned char>(content[0]) == 0xEF &&
+        static_cast<unsigned char>(content[1]) == 0xBB &&
+        static_cast<unsigned char>(content[2]) == 0xBF) {
+        content.remove_prefix(3);
+    }
+
+    enum class Section { None, General, IgnoreAppIds, Aliases };
+    Section section = Section::None;
+
+    size_t start = 0;
+    while (start <= content.size()) {
+        size_t end = content.find('\n', start);
+        if (end == std::string_view::npos) {
+            end = content.size();
+        }
+        std::string_view line = content.substr(start, end - start);
+        if (!line.empty() && line.back() == '\r') {
+            line.remove_suffix(1);
+        }
+
+        const std::string_view trimmed = Trim(line);
+        if (trimmed.empty() || trimmed.front() == ';' || trimmed.front() == '#') {
+            start = end + 1;
+            continue;
+        }
+
+        if (trimmed.front() == '[' && trimmed.back() == ']') {
+            const std::string sec_name = ToLowerAscii(Trim(trimmed.substr(1, trimmed.size() - 2)));
+            if (sec_name == "general") {
+                section = Section::General;
+            } else if (sec_name == "ignoreappids") {
+                section = Section::IgnoreAppIds;
+            } else if (sec_name == "aliases") {
+                section = Section::Aliases;
+            } else {
+                section = Section::None;
+            }
+            start = end + 1;
+            continue;
+        }
+
+        const size_t eq_pos = line.find('=');
+        if (eq_pos == std::string_view::npos) {
+            if (section == Section::IgnoreAppIds) {
+                uint32_t app_id = 0;
+                if (ParseUint32(trimmed, app_id) && app_id != 0) {
+                    cfg.ignore_app_ids.insert(app_id);
+                }
+            }
+            start = end + 1;
+            continue;
+        }
+
+        const std::string_view raw_key = Trim(line.substr(0, eq_pos));
+        const std::string_view raw_val = line.substr(eq_pos + 1);
+
+        switch (section) {
+            case Section::General: {
+                const std::string key = ToLowerAscii(raw_key);
+                if (key == "enabled") {
+                    cfg.enabled = ParseBool(raw_val, cfg.enabled);
+                } else if (key == "separator") {
+                    // 故意保留等号右侧的空格，例如 " - "
+                    cfg.separator = std::string(raw_val);
+                } else if (key == "max_length") {
+                    uint32_t val = 0;
+                    if (ParseUint32(raw_val, val)) {
+                        cfg.max_length = std::clamp<size_t>(val, 3, 64);
+                    }
+                } else if (key == "truncate_ellipsis") {
+                    cfg.truncate_ellipsis = ParseBool(raw_val, cfg.truncate_ellipsis);
+                } else if (key == "debounce_ms") {
+                    uint32_t val = 0;
+                    if (ParseUint32(raw_val, val)) {
+                        cfg.debounce_ms = std::clamp<uint32_t>(val, 0, 10000);
+                    }
+                } else if (key == "fallback_unknown_app") {
+                    cfg.fallback_unknown_app = ParseBool(raw_val, cfg.fallback_unknown_app);
+                }
+                break;
+            }
+            case Section::IgnoreAppIds: {
+                uint32_t app_id = 0;
+                if (ParseUint32(raw_key, app_id) && app_id != 0) {
+                    cfg.ignore_app_ids.insert(app_id);
+                }
+                break;
+            }
+            case Section::Aliases: {
+                uint32_t app_id = 0;
+                const std::string_view alias = Trim(raw_val);
+                if (ParseUint32(raw_key, app_id) && app_id != 0 && !alias.empty()) {
+                    cfg.aliases[app_id] = std::string(alias);
+                }
+                break;
+            }
+            case Section::None:
+                break;
+        }
+
+        start = end + 1;
+    }
+
+    return cfg;
+}
+
+PluginConfig LoadOrCreateConfig(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        if (path.has_parent_path()) {
+            std::filesystem::create_directories(path.parent_path(), ec);
+        }
+        const std::string def = DefaultConfigContent();
+        std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
+        if (ofs.is_open()) {
+            ofs.write(def.data(), static_cast<std::streamsize>(def.size()));
+            ofs.close();
+        }
+        return ParseConfigString(def);
+    }
+
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs.is_open()) {
+        return ParseConfigString(DefaultConfigContent());
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return ParseConfigString(oss.str());
+}
+
+} // namespace ts3steam

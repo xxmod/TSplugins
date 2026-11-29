@@ -120,7 +120,7 @@ std::optional<ts3steam::ActiveGame> ResolveCurrentActiveGame(
         return ts3steam::ActiveGame{app_id, alias_it->second};
     }
 
-    if (auto disk_name = detector.ResolveGameName(app_id)) {
+    if (auto disk_name = detector.ResolveGameName(app_id, cfg.prefer_chinese_name)) {
         return ts3steam::ActiveGame{app_id, *disk_name};
     }
 

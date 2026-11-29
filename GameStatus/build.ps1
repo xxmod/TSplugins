@@ -38,6 +38,7 @@ $DllOut = Join-Path $DistDir "steam_game_status_win64.dll"
 $DllCmd = "call `"$VcVars`" >nul && cl $CommonFlags /I`"$SdkInclude`" /I`"$SdkSrc`" " +
     "`"$Root\src\nickname_formatter.cpp`" " +
     "`"$Root\src\config.cpp`" " +
+    "`"$Root\src\steam_appinfo.cpp`" " +
     "`"$Root\src\steam_detector.cpp`" " +
     "`"$Root\src\state_controller.cpp`" " +
     "`"$Root\src\plugin.cpp`" " +
@@ -87,6 +88,7 @@ if (-not $SkipTests) {
     $TestCmd = "call `"$VcVars`" >nul && cl $CommonFlags " +
         "`"$Root\src\nickname_formatter.cpp`" " +
         "`"$Root\src\config.cpp`" " +
+        "`"$Root\src\steam_appinfo.cpp`" " +
         "`"$Root\src\steam_detector.cpp`" " +
         "`"$Root\src\state_controller.cpp`" " +
         "`"$Root\tests\unit_tests.cpp`" " +

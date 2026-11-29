@@ -1,5 +1,7 @@
 #include "steam_detector.hpp"
 
+#include "steam_appinfo.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -514,11 +516,13 @@ void SteamDetector::ThreadLoop() {
 #endif
 }
 
-std::optional<std::string> SteamDetector::ResolveGameName(uint32_t app_id) {
+std::optional<std::string> SteamDetector::ResolveGameName(uint32_t app_id, bool prefer_chinese_name) {
     if (app_id == 0) {
         return std::nullopt;
     }
-    auto it = name_cache_.find(app_id);
+    const uint64_t cache_key =
+        (static_cast<uint64_t>(app_id) << 1) | (prefer_chinese_name ? 1ull : 0ull);
+    auto it = name_cache_.find(cache_key);
     if (it != name_cache_.end()) {
         return it->second;
     }
@@ -530,8 +534,15 @@ std::optional<std::string> SteamDetector::ResolveGameName(uint32_t app_id) {
         return std::nullopt;
     }
 
+    if (prefer_chinese_name) {
+        if (auto localized = ResolveLocalizedNameFromAppInfoFile(app_id, *cached_steam_root_)) {
+            name_cache_.emplace(cache_key, *localized);
+            return localized;
+        }
+    }
+
     if (auto name = ResolveSteamGameNameFromDisk(app_id, *cached_steam_root_)) {
-        name_cache_.emplace(app_id, *name);
+        name_cache_.emplace(cache_key, *name);
         return name;
     }
     return std::nullopt;

@@ -1,7 +1,10 @@
 #include "config.hpp"
 #include "nickname_formatter.hpp"
 #include "state_controller.hpp"
+#include "steam_appinfo.hpp"
 #include "steam_detector.hpp"
+
+#include <cstring>
 
 #include <cstdlib>
 #include <filesystem>
@@ -155,6 +158,7 @@ void TestConfigParser() {
         "max_length=28\r\n"
         "truncate_ellipsis=true\r\n"
         "debounce_ms=500\r\n"
+        "prefer_chinese_name=false\r\n"
         "fallback_unknown_app=true\r\n"
         "[IgnoreAppIds]\r\n"
         "431960=Wallpaper Engine\r\n"
@@ -169,6 +173,7 @@ void TestConfigParser() {
     EXPECT_EQ(cfg.max_length, size_t(28));
     EXPECT_EQ(cfg.truncate_ellipsis, true);
     EXPECT_EQ(cfg.debounce_ms, uint32_t(500));
+    EXPECT_EQ(cfg.prefer_chinese_name, false);
     EXPECT_EQ(cfg.fallback_unknown_app, true);
     EXPECT_TRUE(cfg.ignore_app_ids.count(431960) == 1);
     EXPECT_TRUE(cfg.ignore_app_ids.count(993090) == 1);
@@ -180,6 +185,7 @@ void TestConfigParser() {
     EXPECT_EQ(def.enabled, true);
     EXPECT_EQ(def.separator, std::string(" - "));
     EXPECT_EQ(def.max_length, size_t(30));
+    EXPECT_EQ(def.prefer_chinese_name, true);
     EXPECT_TRUE(def.ignore_app_ids.count(431960) == 1);
     EXPECT_TRUE(def.ignore_app_ids.count(228980) == 1);
     EXPECT_EQ(def.aliases[271590], std::string("GTA5"));
@@ -310,6 +316,131 @@ void TestStateControllerLifecycle() {
     EXPECT_EQ(bridge.set_calls.size(), calls_before + 1);
 }
 
+void AppendU32(std::vector<uint8_t>& buf, uint32_t v) {
+    const size_t pos = buf.size();
+    buf.resize(pos + 4);
+    std::memcpy(buf.data() + pos, &v, 4);
+}
+
+void AppendU64(std::vector<uint8_t>& buf, uint64_t v) {
+    const size_t pos = buf.size();
+    buf.resize(pos + 8);
+    std::memcpy(buf.data() + pos, &v, 8);
+}
+
+void AppendCStr(std::vector<uint8_t>& buf, const std::string& s) {
+    buf.insert(buf.end(), s.begin(), s.end());
+    buf.push_back(0);
+}
+
+void AppendZeros(std::vector<uint8_t>& buf, size_t n) {
+    buf.insert(buf.end(), n, 0);
+}
+
+void TestBinaryAppInfoParser() {
+    using namespace ts3steam;
+
+    // 1. 构造 v29 (0x07564429) 二进制缓冲，包含两个 AppID 条目：
+    //    - 100: 仅有 tchinese，无 schinese
+    //    - 200: 同时有 schinese 和 tchinese，外加跳过无关 uint32/uint64 字段
+    std::vector<uint8_t> buf;
+    AppendU32(buf, 0x07564429u);
+    AppendU32(buf, 1u);
+    const size_t str_offset_pos = buf.size();
+    AppendU64(buf, 0u); // 占位
+
+    // Entry 1: AppID 100
+    {
+        std::vector<uint8_t> kv;
+        AppendZeros(kv, 60); // v29 entry header
+        kv.push_back(0); AppendU32(kv, 0); // "appinfo"
+        kv.push_back(0); AppendU32(kv, 1); // "common"
+        kv.push_back(0); AppendU32(kv, 2); // "name_localized"
+        kv.push_back(1); AppendU32(kv, 4); AppendCStr(kv, "繁體測試"); // "tchinese"
+        kv.push_back(8); // end name_localized
+        kv.push_back(8); // end common
+        kv.push_back(8); // end appinfo
+        kv.push_back(8); // root end
+
+        AppendU32(buf, 100u);
+        AppendU32(buf, static_cast<uint32_t>(kv.size()));
+        buf.insert(buf.end(), kv.begin(), kv.end());
+    }
+
+    // Entry 2: AppID 200
+    {
+        std::vector<uint8_t> kv;
+        AppendZeros(kv, 60);
+        kv.push_back(0); AppendU32(kv, 0); // "appinfo"
+        kv.push_back(2); AppendU32(kv, 5); AppendU32(kv, 200u); // "appid" = 200 (uint32)
+        kv.push_back(0); AppendU32(kv, 1); // "common"
+        kv.push_back(7); AppendU32(kv, 6); AppendU64(kv, 123456789ull); // "extra64" = uint64
+        kv.push_back(0); AppendU32(kv, 2); // "name_localized"
+        kv.push_back(1); AppendU32(kv, 4); AppendCStr(kv, "繁體中文名"); // "tchinese"
+        kv.push_back(1); AppendU32(kv, 3); AppendCStr(kv, "简体中文名"); // "schinese"
+        kv.push_back(8); // end name_localized
+        kv.push_back(8); // end common
+        kv.push_back(8); // end appinfo
+        kv.push_back(8); // root end
+
+        AppendU32(buf, 200u);
+        AppendU32(buf, static_cast<uint32_t>(kv.size()));
+        buf.insert(buf.end(), kv.begin(), kv.end());
+    }
+
+    AppendU32(buf, 0u); // EOF marker
+
+    const uint64_t str_offset = buf.size();
+    std::memcpy(buf.data() + str_offset_pos, &str_offset, 8);
+    const std::vector<std::string> strings = {
+        "appinfo", "common", "name_localized", "schinese", "tchinese", "appid", "extra64"
+    };
+    AppendU32(buf, static_cast<uint32_t>(strings.size()));
+    for (const auto& s : strings) {
+        AppendCStr(buf, s);
+    }
+
+    auto res100 = ParseLocalizedNameFromAppInfoBuffer(100u, buf.data(), buf.size());
+    EXPECT_TRUE(res100.has_value());
+    EXPECT_EQ(*res100, std::string("繁體測試"));
+
+    auto res200 = ParseLocalizedNameFromAppInfoBuffer(200u, buf.data(), buf.size());
+    EXPECT_TRUE(res200.has_value());
+    EXPECT_EQ(*res200, std::string("简体中文名"));
+
+    auto res999 = ParseLocalizedNameFromAppInfoBuffer(999u, buf.data(), buf.size());
+    EXPECT_TRUE(!res999.has_value());
+
+    // 截断损坏缓冲区不应崩溃
+    auto truncated = ParseLocalizedNameFromAppInfoBuffer(200u, buf.data(), 32);
+    EXPECT_TRUE(!truncated.has_value());
+
+    // 2. 构造 v28 (0x07564428) 行内键测试
+    std::vector<uint8_t> v28;
+    AppendU32(v28, 0x07564428u);
+    AppendU32(v28, 1u);
+    {
+        std::vector<uint8_t> kv;
+        AppendZeros(kv, 60);
+        kv.push_back(0); AppendCStr(kv, "appinfo");
+        kv.push_back(0); AppendCStr(kv, "common");
+        kv.push_back(0); AppendCStr(kv, "name_localized");
+        kv.push_back(1); AppendCStr(kv, "schinese"); AppendCStr(kv, "老版本中文");
+        kv.push_back(8);
+        kv.push_back(8);
+        kv.push_back(8);
+        kv.push_back(8);
+
+        AppendU32(v28, 300u);
+        AppendU32(v28, static_cast<uint32_t>(kv.size()));
+        v28.insert(v28.end(), kv.begin(), kv.end());
+    }
+    AppendU32(v28, 0u);
+    auto res300 = ParseLocalizedNameFromAppInfoBuffer(300u, v28.data(), v28.size());
+    EXPECT_TRUE(res300.has_value());
+    EXPECT_EQ(*res300, std::string("老版本中文"));
+}
+
 void TestLocalSteamReadOnlySmoke() {
     using namespace ts3steam;
     auto steam_path = SteamDetector::ReadSteamPathFromRegistry();
@@ -326,6 +457,24 @@ void TestLocalSteamReadOnlySmoke() {
         std::cout << "[INFO] 解析到 AppID 730: " << *name_730 << "\n";
         EXPECT_TRUE(!name_730->empty());
     }
+
+    // 只读检验本机 appinfo.vdf 原生中文名解析
+    if (auto cn_359550 = ResolveLocalizedNameFromAppInfoFile(359550, *steam_path)) {
+        std::cout << "[INFO] appinfo.vdf AppID 359550 中文名: " << *cn_359550 << "\n";
+        EXPECT_EQ(*cn_359550, std::string("彩虹六号：围攻"));
+    }
+    if (auto cn_1260320 = ResolveLocalizedNameFromAppInfoFile(1260320, *steam_path)) {
+        std::cout << "[INFO] appinfo.vdf AppID 1260320 中文名: " << *cn_1260320 << "\n";
+        EXPECT_EQ(*cn_1260320, std::string("猛兽派对"));
+    }
+    if (auto cn_1426210 = ResolveLocalizedNameFromAppInfoFile(1426210, *steam_path)) {
+        std::cout << "[INFO] appinfo.vdf AppID 1426210 中文名: " << *cn_1426210 << "\n";
+        EXPECT_EQ(*cn_1426210, std::string("双人成行"));
+    }
+    if (auto cn_632360 = ResolveLocalizedNameFromAppInfoFile(632360, *steam_path)) {
+        std::cout << "[INFO] appinfo.vdf AppID 632360 中文名: " << *cn_632360 << "\n";
+        EXPECT_EQ(*cn_632360, std::string("雨中冒险 2"));
+    }
 }
 
 } // namespace
@@ -338,6 +487,7 @@ int main() {
     TestConfigParser();
     TestVdfAndAcfParser();
     TestStateControllerLifecycle();
+    TestBinaryAppInfoParser();
     TestLocalSteamReadOnlySmoke();
 
     std::cout << "单元测试汇总: PASS=" << g_passed << ", FAIL=" << g_failed << "\n";

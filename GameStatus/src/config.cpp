@@ -77,6 +77,8 @@ std::string DefaultConfigContent() {
         "truncate_ellipsis=false\n"
         "; 状态变化防抖时间（毫秒），防止游戏闪退/重连时高频改名被服务器限流\n"
         "debounce_ms=1000\n"
+        "; 未在 [Aliases] 指定简称时，是否优先使用 Steam 本地原生中文名 (true / false)\n"
+        "prefer_chinese_name=true\n"
         "; 未能在 Steam 清单中找到游戏名时是否显示为 Steam#<AppID> (true / false)\n"
         "fallback_unknown_app=false\n"
         "\n"
@@ -227,6 +229,8 @@ PluginConfig ParseConfigString(std::string_view content) {
                     if (ParseUint32(raw_val, val)) {
                         cfg.debounce_ms = std::clamp<uint32_t>(val, 0, 10000);
                     }
+                } else if (key == "prefer_chinese_name") {
+                    cfg.prefer_chinese_name = ParseBool(raw_val, cfg.prefer_chinese_name);
                 } else if (key == "fallback_unknown_app") {
                     cfg.fallback_unknown_app = ParseBool(raw_val, cfg.fallback_unknown_app);
                 }

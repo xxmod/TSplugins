@@ -15,6 +15,7 @@ struct PluginConfig {
     size_t max_length = 30;
     bool truncate_ellipsis = false;
     uint32_t debounce_ms = 1000;
+    bool prefer_chinese_name = true;
     bool fallback_unknown_app = false;
     std::unordered_set<uint32_t> ignore_app_ids;
     std::unordered_map<uint32_t, std::string> aliases;

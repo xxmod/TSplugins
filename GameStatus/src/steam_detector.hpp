@@ -49,8 +49,8 @@ public:
     /// 停止后台监听线程并释放句柄
     void Stop();
 
-    /// 在主线程中解析指定 AppID 的游戏名称（带内存缓存）
-    std::optional<std::string> ResolveGameName(uint32_t app_id);
+    /// 在主线程中解析指定 AppID 的游戏名称（带内存缓存；prefer_chinese_name 为真时优先读取 appinfo.vdf 原生中文名）
+    std::optional<std::string> ResolveGameName(uint32_t app_id, bool prefer_chinese_name = true);
 
     /// 清空名称缓存（配置重载时调用）
     void ClearCache();
@@ -65,7 +65,7 @@ private:
     std::atomic<bool> running_{false};
 
     std::optional<std::filesystem::path> cached_steam_root_;
-    std::unordered_map<uint32_t, std::string> name_cache_;
+    std::unordered_map<uint64_t, std::string> name_cache_;
 };
 
 } // namespace ts3steam

@@ -8,6 +8,7 @@
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 
@@ -20,6 +21,7 @@
 
 #include "config.hpp"
 #include "process_detector.hpp"
+#include "rules_updater.hpp"
 #include "state_controller.hpp"
 #include "steam_detector.hpp"
 
@@ -28,6 +30,7 @@ namespace {
 constexpr int kPluginApiVersion = 26;
 constexpr UINT kMsgSteamChanged = WM_APP + 101;
 constexpr UINT kMsgInitialSync = WM_APP + 102;
+constexpr UINT kMsgRemoteRulesUpdated = WM_APP + 103;
 constexpr UINT_PTR kTimerDebounce = 1;
 constexpr wchar_t kMsgWindowClass[] = L"TS3SteamGameStatusMsgWindow";
 
@@ -35,6 +38,7 @@ enum MenuId {
     kMenuToggleEnabled = 1,
     kMenuOpenConfig = 2,
     kMenuReloadConfig = 3,
+    kMenuUpdateRules = 4,
 };
 
 struct TS3Functions g_ts3_functions{};
@@ -42,6 +46,16 @@ char* g_plugin_id = nullptr;
 HWND g_msg_hwnd = nullptr;
 HMODULE g_module_handle = nullptr;
 std::filesystem::path g_config_path;
+std::filesystem::path g_remote_cache_path;
+
+struct UpdateFeedback {
+    bool manual = false;
+    bool ok = false;
+    std::string message;
+};
+
+std::mutex g_feedback_mutex;
+std::optional<UpdateFeedback> g_pending_feedback;
 
 class Ts3ClientBridge final : public ts3steam::IClientBridge {
 public:
@@ -107,6 +121,13 @@ public:
 std::unique_ptr<Ts3ClientBridge> g_bridge;
 std::unique_ptr<ts3steam::StateController> g_controller;
 std::unique_ptr<ts3steam::SteamDetector> g_detector;
+std::unique_ptr<ts3steam::RulesUpdater> g_updater;
+
+ts3steam::PluginConfig LoadEffectiveConfig() {
+    ts3steam::PluginConfig local = ts3steam::LoadOrCreateConfig(g_config_path);
+    ts3steam::RemoteRules remote = ts3steam::LoadRemoteRulesFile(g_remote_cache_path);
+    return ts3steam::MergeRemoteRules(local, remote);
+}
 
 std::optional<ts3steam::ActiveGame> ResolveCurrentActiveGame(
     const ts3steam::PluginConfig& cfg,
@@ -165,7 +186,7 @@ void ReloadPluginConfig() {
     if (!g_controller || !g_detector || g_config_path.empty()) {
         return;
     }
-    ts3steam::PluginConfig new_cfg = ts3steam::LoadOrCreateConfig(g_config_path);
+    ts3steam::PluginConfig new_cfg = LoadEffectiveConfig();
     g_detector->ClearCache();
     g_detector->SetPollIntervalMs(new_cfg.process_poll_ms);
     const auto refreshed_game = ResolveCurrentActiveGame(new_cfg, *g_detector);
@@ -173,6 +194,37 @@ void ReloadPluginConfig() {
     if (g_bridge) {
         g_bridge->LogInfo("已重新加载 Steam Game Status 配置文件。");
     }
+}
+
+void StartRemoteRulesUpdate(bool manual) {
+    if (!g_controller || !g_updater || g_remote_cache_path.empty()) {
+        return;
+    }
+    const std::string url = g_controller->Config().rules_url;
+    if (url.empty()) {
+        if (manual && g_ts3_functions.printMessageToCurrentTab) {
+            g_ts3_functions.printMessageToCurrentTab("[SteamGameStatus] 未配置云端 rules_url，已跳过更新。");
+        }
+        return;
+    }
+
+    if (manual && g_ts3_functions.printMessageToCurrentTab) {
+        g_ts3_functions.printMessageToCurrentTab("[SteamGameStatus] 正在后台拉取云端规则库...");
+    }
+
+    HWND target_hwnd = g_msg_hwnd;
+    g_updater->TriggerUpdateAsync(
+        url,
+        g_remote_cache_path,
+        [target_hwnd, manual](bool ok, std::string message) {
+            {
+                std::lock_guard<std::mutex> lock(g_feedback_mutex);
+                g_pending_feedback = UpdateFeedback{manual, ok, std::move(message)};
+            }
+            if (target_hwnd && IsWindow(target_hwnd)) {
+                PostMessageW(target_hwnd, kMsgRemoteRulesUpdated, 0, 0);
+            }
+        });
 }
 
 LRESULT CALLBACK MsgWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -196,6 +248,30 @@ LRESULT CALLBACK MsgWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
         }
         case kMsgInitialSync: {
             SyncSteamStateOnMainThread();
+            return 0;
+        }
+        case kMsgRemoteRulesUpdated: {
+            std::optional<UpdateFeedback> fb;
+            {
+                std::lock_guard<std::mutex> lock(g_feedback_mutex);
+                fb = std::move(g_pending_feedback);
+                g_pending_feedback.reset();
+            }
+            if (!fb.has_value()) {
+                return 0;
+            }
+            if (fb->ok) {
+                ReloadPluginConfig();
+                if (g_bridge) {
+                    g_bridge->LogInfo(fb->message);
+                }
+            } else if (g_bridge) {
+                g_bridge->LogWarn(fb->message);
+            }
+            if (fb->manual && g_ts3_functions.printMessageToCurrentTab) {
+                const std::string line = "[SteamGameStatus] " + fb->message;
+                g_ts3_functions.printMessageToCurrentTab(line.c_str());
+            }
             return 0;
         }
         case WM_TIMER: {
@@ -276,7 +352,7 @@ const char* ts3plugin_name() {
 }
 
 const char* ts3plugin_version() {
-    return "1.2.0";
+    return "1.3.0";
 }
 
 int ts3plugin_apiVersion() {
@@ -306,15 +382,19 @@ int ts3plugin_init() {
         base_cfg_dir = std::filesystem::temp_directory_path();
     }
     g_config_path = base_cfg_dir / "plugins" / "steam_game_status.ini";
+    g_remote_cache_path = base_cfg_dir / "plugins" / "steam_game_status_remote_rules.ini";
 
-    ts3steam::PluginConfig cfg = ts3steam::LoadOrCreateConfig(g_config_path);
+    ts3steam::PluginConfig cfg = LoadEffectiveConfig();
+    const bool auto_update = cfg.auto_update_rules && !cfg.rules_url.empty();
 
     g_bridge = std::make_unique<Ts3ClientBridge>();
     g_controller = std::make_unique<ts3steam::StateController>(*g_bridge, std::move(cfg));
     g_detector = std::make_unique<ts3steam::SteamDetector>();
+    g_updater = std::make_unique<ts3steam::RulesUpdater>();
 
     if (!CreateMsgWindow()) {
         g_bridge->LogWarn("创建消息派发窗口失败，插件初始化中止。");
+        g_updater.reset();
         g_detector.reset();
         g_controller.reset();
         g_bridge.reset();
@@ -329,13 +409,19 @@ int ts3plugin_init() {
         }
     }, poll_ms);
 
-    // 启动后异步派发一次初始化同步
+    // 启动后异步派发一次初始化同步；若开启云端规则更新则静默拉取
     PostMessageW(g_msg_hwnd, kMsgInitialSync, 0, 0);
+    if (auto_update) {
+        StartRemoteRulesUpdate(false);
+    }
     g_bridge->LogInfo("Steam Game Status 插件已初始化。");
     return 0;
 }
 
 void ts3plugin_shutdown() {
+    if (g_updater) {
+        g_updater->Stop();
+    }
     if (g_detector) {
         g_detector->Stop();
     }
@@ -344,6 +430,7 @@ void ts3plugin_shutdown() {
     }
     DestroyMsgWindow();
 
+    g_updater.reset();
     g_detector.reset();
     g_controller.reset();
     g_bridge.reset();
@@ -387,7 +474,7 @@ void ts3plugin_initMenus(struct PluginMenuItem*** menuItems, char** menuIcon) {
     if (!menuItems) {
         return;
     }
-    constexpr size_t kMenuCount = 3;
+    constexpr size_t kMenuCount = 4;
     *menuItems = static_cast<struct PluginMenuItem**>(
         std::malloc(sizeof(struct PluginMenuItem*) * (kMenuCount + 1)));
     if (!*menuItems) {
@@ -400,7 +487,9 @@ void ts3plugin_initMenus(struct PluginMenuItem*** menuItems, char** menuIcon) {
         PLUGIN_MENU_TYPE_GLOBAL, kMenuOpenConfig, "打开配置文件 (steam_game_status.ini)");
     (*menuItems)[2] = CreateMenuItem(
         PLUGIN_MENU_TYPE_GLOBAL, kMenuReloadConfig, "重新加载配置");
-    (*menuItems)[3] = nullptr;
+    (*menuItems)[3] = CreateMenuItem(
+        PLUGIN_MENU_TYPE_GLOBAL, kMenuUpdateRules, "立即更新云端规则 (rules.ini)");
+    (*menuItems)[4] = nullptr;
 
     if (menuIcon) {
         *menuIcon = nullptr;
@@ -440,6 +529,10 @@ void ts3plugin_onMenuItemEvent(
             if (g_ts3_functions.printMessageToCurrentTab) {
                 g_ts3_functions.printMessageToCurrentTab("[SteamGameStatus] 已重新加载配置。");
             }
+            break;
+        }
+        case kMenuUpdateRules: {
+            StartRemoteRulesUpdate(true);
             break;
         }
         default:

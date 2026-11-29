@@ -492,6 +492,30 @@ void TestProcessDetector() {
     EXPECT_TRUE(m_ae.has_value());
     EXPECT_EQ(*m_ae, std::string("Ae"));
 
+    auto m_osu = MatchRunningProcessAlias({"osu!.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_osu.has_value());
+    EXPECT_EQ(*m_osu, std::string("osu!"));
+
+    auto m_eft = MatchRunningProcessAlias({"EscapeFromTarkov.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_eft.has_value());
+    EXPECT_EQ(*m_eft, std::string("塔科夫"));
+
+    auto m_ow = MatchRunningProcessAlias({"Overwatch.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ow.has_value());
+    EXPECT_EQ(*m_ow, std::string("守望先锋"));
+
+    auto m_ff = MatchRunningProcessAlias({"ffxiv_dx11.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ff.has_value());
+    EXPECT_EQ(*m_ff, std::string("FF14"));
+
+    auto m_mc = MatchRunningProcessAlias({"Minecraft.Windows.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_mc.has_value());
+    EXPECT_EQ(*m_mc, std::string("我的世界"));
+
+    auto m_ak = MatchRunningProcessAlias({"Arknights.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ak.has_value());
+    EXPECT_EQ(*m_ak, std::string("明日方舟"));
+
     // 优先级校验：同时开着 PS 和 LOL 时优先显示 LOL
     auto m_prio = MatchRunningProcessAlias({"Photoshop.exe", "League of Legends.exe"}, def.process_aliases);
     EXPECT_TRUE(m_prio.has_value());
@@ -504,6 +528,90 @@ void TestProcessDetector() {
     // process_poll_ms=0 解析校验
     const auto zero_poll = ParseConfigString("[General]\nprocess_poll_ms=0\n");
     EXPECT_EQ(zero_poll.process_poll_ms, uint32_t(0));
+}
+
+void TestRemoteRulesMerge() {
+    using namespace ts3steam;
+
+    // 1. 验证默认 auto_update_rules 与 rules_url
+    PluginConfig def = MakeTestConfig();
+    EXPECT_EQ(def.auto_update_rules, true);
+    EXPECT_EQ(
+        def.rules_url,
+        std::string("https://raw.githubusercontent.com/xxmod/TSplugins/master/GameStatus/rules.ini"));
+
+    // 2. HTML 错误页应安全解析为空规则
+    const RemoteRules bad = ParseRemoteRulesString("<html><body>404 Not Found</body></html>");
+    EXPECT_TRUE(bad.IsEmpty());
+
+    // 3. 云端 rules.ini 解析应忽略 [General] 并保留规则节
+    const std::string remote_ini =
+        "[General]\n"
+        "enabled=false\n"
+        "format={name}\n"
+        "[IgnoreAppIds]\n"
+        "999999=CloudTool\n"
+        "[Aliases]\n"
+        "730=CloudCS2\n"
+        "888888=云端新游\n"
+        "[ProcessAliases]\n"
+        "Photoshop.exe=CloudPS\n"
+        "NewGame.exe=新游戏\n";
+
+    const RemoteRules parsed = ParseRemoteRulesString(remote_ini);
+    EXPECT_TRUE(!parsed.IsEmpty());
+    EXPECT_TRUE(parsed.ignore_app_ids.count(999999) == 1);
+    EXPECT_EQ(parsed.aliases.at(730), std::string("CloudCS2"));
+    EXPECT_EQ(parsed.aliases.at(888888), std::string("云端新游"));
+
+    // 4. 合并验证：保留本地 [General] 与本地同名优先级，吸收云端新增条目
+    const PluginConfig merged = MergeRemoteRules(def, parsed);
+    EXPECT_EQ(merged.enabled, true);
+    EXPECT_EQ(merged.format, std::string("[{game}]{name}"));
+    EXPECT_TRUE(merged.ignore_app_ids.count(431960) == 1);
+    EXPECT_TRUE(merged.ignore_app_ids.count(999999) == 1);
+    EXPECT_EQ(merged.aliases.at(730), std::string("CS2"));      // 本地优先
+    EXPECT_EQ(merged.aliases.at(888888), std::string("云端新游")); // 云端新增生效
+
+    auto matched_ps = MatchRunningProcessAlias({"Photoshop.exe"}, merged.process_aliases);
+    EXPECT_TRUE(matched_ps.has_value());
+    EXPECT_EQ(*matched_ps, std::string("Ps")); // 本地优先，不被 CloudPS 覆盖
+
+    auto matched_new = MatchRunningProcessAlias({"newgame.exe"}, merged.process_aliases);
+    EXPECT_TRUE(matched_new.has_value());
+    EXPECT_EQ(*matched_new, std::string("新游戏")); // 云端新增进程生效
+
+    // 5. 校验仓库内的 GameStatus/rules.ini 文件格式合法且包含关键规则
+    for (const auto& candidate : {
+             std::filesystem::path("rules.ini"),
+             std::filesystem::path("GameStatus/rules.ini"),
+             std::filesystem::path("d:/Code/TSplugins/GameStatus/rules.ini")}) {
+        std::error_code ec;
+        if (std::filesystem::exists(candidate, ec)) {
+            const RemoteRules repo_rules = LoadRemoteRulesFile(candidate);
+            EXPECT_TRUE(!repo_rules.IsEmpty());
+            EXPECT_EQ(repo_rules.aliases.at(730), std::string("CS2"));
+            EXPECT_EQ(repo_rules.aliases.at(2507950), std::string("三角洲"));
+            EXPECT_EQ(repo_rules.aliases.at(774171), std::string("喵斯快跑"));
+            EXPECT_EQ(repo_rules.aliases.at(977950), std::string("冰与火之舞"));
+            EXPECT_EQ(repo_rules.aliases.at(960170), std::string("DJMAX"));
+            EXPECT_EQ(repo_rules.aliases.at(1761390), std::string("歌姬计划"));
+            auto osu = MatchRunningProcessAlias({"osu!.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(osu.has_value());
+            EXPECT_EQ(*osu, std::string("osu!"));
+            auto eft = MatchRunningProcessAlias({"EscapeFromTarkov.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(eft.has_value());
+            EXPECT_EQ(*eft, std::string("塔科夫"));
+            auto ak = MatchRunningProcessAlias({"Arknights.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(ak.has_value());
+            EXPECT_EQ(*ak, std::string("明日方舟"));
+            auto df = MatchRunningProcessAlias(
+                {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(df.has_value());
+            EXPECT_EQ(*df, std::string("三角洲"));
+            break;
+        }
+    }
 }
 
 void TestLocalSteamReadOnlySmoke() {
@@ -554,6 +662,7 @@ int main() {
     TestStateControllerLifecycle();
     TestBinaryAppInfoParser();
     TestProcessDetector();
+    TestRemoteRulesMerge();
     TestLocalSteamReadOnlySmoke();
 
     std::cout << "单元测试汇总: PASS=" << g_passed << ", FAIL=" << g_failed << "\n";

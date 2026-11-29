@@ -39,12 +39,13 @@ $DllCmd = "call `"$VcVars`" >nul && cl $CommonFlags /I`"$SdkInclude`" /I`"$SdkSr
     "`"$Root\src\nickname_formatter.cpp`" " +
     "`"$Root\src\config.cpp`" " +
     "`"$Root\src\process_detector.cpp`" " +
+    "`"$Root\src\rules_updater.cpp`" " +
     "`"$Root\src\steam_appinfo.cpp`" " +
     "`"$Root\src\steam_detector.cpp`" " +
     "`"$Root\src\state_controller.cpp`" " +
     "`"$Root\src\plugin.cpp`" " +
     "/Fo`"$BuildDir\\`" /LD /Fe`"$DllOut`" " +
-    "/link advapi32.lib user32.lib shell32.lib /IMPLIB:`"$BuildDir\steam_game_status_win64.lib`""
+    "/link advapi32.lib user32.lib shell32.lib winhttp.lib /IMPLIB:`"$BuildDir\steam_game_status_win64.lib`""
 
 Write-Host "==> 编译 steam_game_status_win64.dll ..."
 cmd /c $DllCmd
@@ -90,12 +91,13 @@ if (-not $SkipTests) {
         "`"$Root\src\nickname_formatter.cpp`" " +
         "`"$Root\src\config.cpp`" " +
         "`"$Root\src\process_detector.cpp`" " +
+        "`"$Root\src\rules_updater.cpp`" " +
         "`"$Root\src\steam_appinfo.cpp`" " +
         "`"$Root\src\steam_detector.cpp`" " +
         "`"$Root\src\state_controller.cpp`" " +
         "`"$Root\tests\unit_tests.cpp`" " +
         "/Fo`"$BuildDir\\`" /Fe`"$TestOut`" " +
-        "/link advapi32.lib"
+        "/link advapi32.lib winhttp.lib"
 
     Write-Host "==> 编译单元测试 ..."
     cmd /c $TestCmd

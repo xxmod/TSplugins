@@ -83,6 +83,10 @@ std::string DefaultConfigContent() {
         "prefer_chinese_name=true\n"
         "; 未能在 Steam 清单中找到游戏名时是否显示为 Steam#<AppID> (true / false)\n"
         "fallback_unknown_app=false\n"
+        "; 是否在启动 TS3 时自动从云端拉取最新游戏规则库 (true / false)\n"
+        "auto_update_rules=true\n"
+        "; 云端规则库地址（留空关闭，可替换为镜像地址；本地配置优先级高于云端）\n"
+        "rules_url=https://raw.githubusercontent.com/xxmod/TSplugins/master/GameStatus/rules.ini\n"
         "\n"
         "[IgnoreAppIds]\n"
         "; 忽略的 Steam 工具或壁纸软件，格式：AppID=备注名\n"
@@ -142,10 +146,26 @@ std::string DefaultConfigContent() {
         "1145360=哈迪斯\n"
         "1145350=哈迪斯2\n"
         "246420=王国保卫战\n"
-        "774181=节奏医生\n"
         "1147550=不予播出\n"
         "1086940=BG3\n"
         "2358720=黑神话:悟空\n"
+        "; --- 音游 ---\n"
+        "774181=节奏医生\n"
+        "774171=喵斯快跑\n"
+        "977950=冰与火之舞\n"
+        "960170=DJMAX\n"
+        "1477590=EZ2ON\n"
+        "1761390=歌姬计划\n"
+        "2288630=太鼓达人\n"
+        "620980=节奏光剑\n"
+        "952040=同步音律\n"
+        "980610=Quaver\n"
+        "1802720=星轨\n"
+        "1058830=Spin Rhythm\n"
+        "1282210=DEEMO\n"
+        "247080=节奏地牢\n"
+        "2073250=节奏裂隙\n"
+        "1512940=Malody V\n"
         "\n"
         "[ProcessAliases]\n"
         "; 非 Steam 游戏与创作软件进程映射（按从上到下优先级匹配，不区分大小写）\n"
@@ -162,7 +182,31 @@ std::string DefaultConfigContent() {
         "ZenlessZoneZero.exe=绝区零\n"
         "BH3.exe=崩坏3\n"
         "Wuthering Waves.exe=鸣潮\n"
+        "Arknights.exe=明日方舟\n"
         "Endfield.exe=终末地\n"
+        "; --- 音游 ---\n"
+        "osu!.exe=osu!\n"
+        "; --- 暴雪战网 ---\n"
+        "Overwatch.exe=守望先锋\n"
+        "Wow.exe=魔兽世界\n"
+        "WowClassic.exe=魔兽世界\n"
+        "Hearthstone.exe=炉石传说\n"
+        "Diablo IV.exe=暗黑4\n"
+        "SC2_x64.exe=星际2\n"
+        "; --- 其他非 Steam 端游 / 独立客户端 ---\n"
+        "EscapeFromTarkov.exe=塔科夫\n"
+        "UAGame.exe=暗区突围\n"
+        "FortniteClient-Win64-Shipping.exe=堡垒之夜\n"
+        "RocketLeague.exe=火箭联盟\n"
+        "NarakaBladepoint.exe=永劫无间\n"
+        "crossfire.exe=CF\n"
+        "DNF.exe=DNF\n"
+        "WorldOfTanks.exe=坦克世界\n"
+        "WorldOfWarships.exe=战舰世界\n"
+        "ffxiv_dx11.exe=FF14\n"
+        "JX3ClientX64.exe=剑网3\n"
+        "Minecraft.Windows.exe=我的世界\n"
+        "RobloxPlayerBeta.exe=Roblox\n"
         "; --- Adobe 创作软件 ---\n"
         "Photoshop.exe=Ps\n"
         "Lightroom.exe=LrC\n"
@@ -170,13 +214,9 @@ std::string DefaultConfigContent() {
         "AfterFX.exe=Ae\n";
 }
 
-PluginConfig ParseConfigString(std::string_view content) {
-    PluginConfig cfg;
-    // 默认忽略列表仅在未出现 [IgnoreAppIds] 节时保留？不，空构造默认为空，
-    // 若用户删空了 [IgnoreAppIds] 节则按配置文件为准；若首次创建文件则会写入默认四项。
-    // 为防传入部分配置时没有 [IgnoreAppIds] 节，这里若根本没看到 [IgnoreAppIds] 节再保留空或默认？
-    // 为了可预测性：ParseConfigString 严格解析文本，默认值在 DefaultConfigContent 中提供。
+namespace {
 
+void ParseIniInternal(std::string_view content, bool include_general, PluginConfig& cfg) {
     if (content.size() >= 3 &&
         static_cast<unsigned char>(content[0]) == 0xEF &&
         static_cast<unsigned char>(content[1]) == 0xBB &&
@@ -207,7 +247,7 @@ PluginConfig ParseConfigString(std::string_view content) {
         if (trimmed.front() == '[' && trimmed.back() == ']') {
             const std::string sec_name = ToLowerAscii(Trim(trimmed.substr(1, trimmed.size() - 2)));
             if (sec_name == "general") {
-                section = Section::General;
+                section = include_general ? Section::General : Section::None;
             } else if (sec_name == "ignoreappids") {
                 section = Section::IgnoreAppIds;
             } else if (sec_name == "aliases") {
@@ -267,6 +307,10 @@ PluginConfig ParseConfigString(std::string_view content) {
                     cfg.prefer_chinese_name = ParseBool(raw_val, cfg.prefer_chinese_name);
                 } else if (key == "fallback_unknown_app") {
                     cfg.fallback_unknown_app = ParseBool(raw_val, cfg.fallback_unknown_app);
+                } else if (key == "auto_update_rules") {
+                    cfg.auto_update_rules = ParseBool(raw_val, cfg.auto_update_rules);
+                } else if (key == "rules_url") {
+                    cfg.rules_url = std::string(Trim(raw_val));
                 }
                 break;
             }
@@ -299,7 +343,13 @@ PluginConfig ParseConfigString(std::string_view content) {
 
         start = end + 1;
     }
+}
 
+} // namespace
+
+PluginConfig ParseConfigString(std::string_view content) {
+    PluginConfig cfg;
+    ParseIniInternal(content, true, cfg);
     return cfg;
 }
 
@@ -325,6 +375,60 @@ PluginConfig LoadOrCreateConfig(const std::filesystem::path& path) {
     std::ostringstream oss;
     oss << ifs.rdbuf();
     return ParseConfigString(oss.str());
+}
+
+RemoteRules ParseRemoteRulesString(std::string_view content) {
+    PluginConfig tmp;
+    ParseIniInternal(content, false, tmp);
+    RemoteRules rules;
+    rules.ignore_app_ids = std::move(tmp.ignore_app_ids);
+    rules.aliases = std::move(tmp.aliases);
+    rules.process_aliases = std::move(tmp.process_aliases);
+    return rules;
+}
+
+RemoteRules LoadRemoteRulesFile(const std::filesystem::path& path) {
+    std::error_code ec;
+    if (path.empty() || !std::filesystem::exists(path, ec)) {
+        return {};
+    }
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs.is_open()) {
+        return {};
+    }
+    std::ostringstream oss;
+    oss << ifs.rdbuf();
+    return ParseRemoteRulesString(oss.str());
+}
+
+PluginConfig MergeRemoteRules(const PluginConfig& local_cfg, const RemoteRules& remote) {
+    if (remote.IsEmpty()) {
+        return local_cfg;
+    }
+
+    PluginConfig merged = local_cfg;
+
+    for (uint32_t id : remote.ignore_app_ids) {
+        merged.ignore_app_ids.insert(id);
+    }
+
+    for (const auto& [id, name] : remote.aliases) {
+        merged.aliases.emplace(id, name); // emplace 仅在本地没有该 id 时插入，保证本地优先
+    }
+
+    std::unordered_set<std::string> seen_exes;
+    seen_exes.reserve(merged.process_aliases.size() + remote.process_aliases.size());
+    for (const auto& item : merged.process_aliases) {
+        seen_exes.insert(ToLowerAscii(item.exe_name));
+    }
+    for (const auto& item : remote.process_aliases) {
+        std::string lower = ToLowerAscii(item.exe_name);
+        if (seen_exes.insert(std::move(lower)).second) {
+            merged.process_aliases.push_back(item);
+        }
+    }
+
+    return merged;
 }
 
 } // namespace ts3steam

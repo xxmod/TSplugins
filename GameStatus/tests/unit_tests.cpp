@@ -175,12 +175,23 @@ void TestConfigParser() {
     EXPECT_EQ(cfg.aliases[730], std::string("CS2"));
     EXPECT_EQ(cfg.aliases[2358720], std::string("黑神话:悟空"));
 
-    // 验证默认模板中的 separator= - 保留前后空格
+    // 验证默认模板中的 separator= - 保留前后空格及常用简称/忽略项
     PluginConfig def = MakeTestConfig();
     EXPECT_EQ(def.enabled, true);
     EXPECT_EQ(def.separator, std::string(" - "));
     EXPECT_EQ(def.max_length, size_t(30));
     EXPECT_TRUE(def.ignore_app_ids.count(431960) == 1);
+    EXPECT_TRUE(def.ignore_app_ids.count(228980) == 1);
+    EXPECT_EQ(def.aliases[271590], std::string("GTA5"));
+    EXPECT_EQ(def.aliases[3240220], std::string("GTA5"));
+    EXPECT_EQ(def.aliases[1238810], std::string("战地5"));
+    EXPECT_EQ(def.aliases[2807960], std::string("战地6"));
+    EXPECT_EQ(def.aliases[448510], std::string("胡闹厨房"));
+    EXPECT_EQ(def.aliases[728880], std::string("胡闹厨房2"));
+    EXPECT_EQ(def.aliases[1243830], std::string("胡闹厨房:全都好吃"));
+    EXPECT_EQ(def.aliases[1145360], std::string("哈迪斯"));
+    EXPECT_EQ(def.aliases[1145350], std::string("哈迪斯2"));
+    EXPECT_EQ(def.aliases[359550], std::string("彩六"));
 }
 
 void TestVdfAndAcfParser() {

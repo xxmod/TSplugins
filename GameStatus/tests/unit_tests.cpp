@@ -1,5 +1,6 @@
 #include "config.hpp"
 #include "nickname_formatter.hpp"
+#include "process_detector.hpp"
 #include "state_controller.hpp"
 #include "steam_appinfo.hpp"
 #include "steam_detector.hpp"
@@ -185,7 +186,9 @@ void TestConfigParser() {
     EXPECT_EQ(def.enabled, true);
     EXPECT_EQ(def.separator, std::string(" - "));
     EXPECT_EQ(def.max_length, size_t(30));
+    EXPECT_EQ(def.process_poll_ms, uint32_t(3000));
     EXPECT_EQ(def.prefer_chinese_name, true);
+    EXPECT_TRUE(!def.process_aliases.empty());
     EXPECT_TRUE(def.ignore_app_ids.count(431960) == 1);
     EXPECT_TRUE(def.ignore_app_ids.count(228980) == 1);
     EXPECT_EQ(def.aliases[271590], std::string("GTA5"));
@@ -198,6 +201,7 @@ void TestConfigParser() {
     EXPECT_EQ(def.aliases[1145360], std::string("哈迪斯"));
     EXPECT_EQ(def.aliases[1145350], std::string("哈迪斯2"));
     EXPECT_EQ(def.aliases[359550], std::string("彩六"));
+    EXPECT_EQ(def.aliases[2507950], std::string("三角洲"));
 }
 
 void TestVdfAndAcfParser() {
@@ -441,6 +445,53 @@ void TestBinaryAppInfoParser() {
     EXPECT_EQ(*res300, std::string("老版本中文"));
 }
 
+void TestProcessDetector() {
+    using namespace ts3steam;
+    PluginConfig def = MakeTestConfig();
+
+    // 大小写无关匹配与主流非 Steam 游戏/Adobe 软件覆盖
+    auto m_ps = MatchRunningProcessAlias({"explorer.exe", "photoshop.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ps.has_value());
+    EXPECT_EQ(*m_ps, std::string("Ps"));
+
+    auto m_val = MatchRunningProcessAlias({"VALORANT-Win64-Shipping.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_val.has_value());
+    EXPECT_EQ(*m_val, std::string("无畏契约"));
+
+    auto m_df = MatchRunningProcessAlias({"DeltaForceClient-Win64-Shipping.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_df.has_value());
+    EXPECT_EQ(*m_df, std::string("三角洲"));
+
+    auto m_ys = MatchRunningProcessAlias({"yuanshen.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ys.has_value());
+    EXPECT_EQ(*m_ys, std::string("原神"));
+
+    auto m_lrc = MatchRunningProcessAlias({"Lightroom.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_lrc.has_value());
+    EXPECT_EQ(*m_lrc, std::string("LrC"));
+
+    auto m_pr = MatchRunningProcessAlias({"Adobe Premiere Pro.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_pr.has_value());
+    EXPECT_EQ(*m_pr, std::string("Pr"));
+
+    auto m_ae = MatchRunningProcessAlias({"AfterFX.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ae.has_value());
+    EXPECT_EQ(*m_ae, std::string("Ae"));
+
+    // 优先级校验：同时开着 PS 和 LOL 时优先显示 LOL
+    auto m_prio = MatchRunningProcessAlias({"Photoshop.exe", "League of Legends.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_prio.has_value());
+    EXPECT_EQ(*m_prio, std::string("LOL"));
+
+    // 进程枚举只读自检
+    const auto procs = EnumerateRunningProcessNames();
+    EXPECT_TRUE(!procs.empty());
+
+    // process_poll_ms=0 解析校验
+    const auto zero_poll = ParseConfigString("[General]\nprocess_poll_ms=0\n");
+    EXPECT_EQ(zero_poll.process_poll_ms, uint32_t(0));
+}
+
 void TestLocalSteamReadOnlySmoke() {
     using namespace ts3steam;
     auto steam_path = SteamDetector::ReadSteamPathFromRegistry();
@@ -488,6 +539,7 @@ int main() {
     TestVdfAndAcfParser();
     TestStateControllerLifecycle();
     TestBinaryAppInfoParser();
+    TestProcessDetector();
     TestLocalSteamReadOnlySmoke();
 
     std::cout << "单元测试汇总: PASS=" << g_passed << ", FAIL=" << g_failed << "\n";

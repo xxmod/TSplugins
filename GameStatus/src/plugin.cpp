@@ -19,6 +19,7 @@
 #include "plugin.h"
 
 #include "config.hpp"
+#include "process_detector.hpp"
 #include "state_controller.hpp"
 #include "steam_detector.hpp"
 
@@ -111,21 +112,25 @@ std::optional<ts3steam::ActiveGame> ResolveCurrentActiveGame(
     const ts3steam::PluginConfig& cfg,
     ts3steam::SteamDetector& detector) {
     const uint32_t app_id = ts3steam::SteamDetector::QueryRunningAppIdFromRegistry(cfg.ignore_app_ids);
-    if (app_id == 0) {
-        return std::nullopt;
+    if (app_id != 0) {
+        auto alias_it = cfg.aliases.find(app_id);
+        if (alias_it != cfg.aliases.end() && !alias_it->second.empty()) {
+            return ts3steam::ActiveGame{app_id, alias_it->second};
+        }
+
+        if (auto disk_name = detector.ResolveGameName(app_id, cfg.prefer_chinese_name)) {
+            return ts3steam::ActiveGame{app_id, *disk_name};
+        }
+
+        if (cfg.fallback_unknown_app) {
+            return ts3steam::ActiveGame{app_id, "Steam#" + std::to_string(app_id)};
+        }
     }
 
-    auto alias_it = cfg.aliases.find(app_id);
-    if (alias_it != cfg.aliases.end() && !alias_it->second.empty()) {
-        return ts3steam::ActiveGame{app_id, alias_it->second};
-    }
-
-    if (auto disk_name = detector.ResolveGameName(app_id, cfg.prefer_chinese_name)) {
-        return ts3steam::ActiveGame{app_id, *disk_name};
-    }
-
-    if (cfg.fallback_unknown_app) {
-        return ts3steam::ActiveGame{app_id, "Steam#" + std::to_string(app_id)};
+    if (cfg.process_poll_ms > 0 && !cfg.process_aliases.empty()) {
+        if (auto proc_name = ts3steam::QueryRunningProcessDisplayName(cfg.process_aliases)) {
+            return ts3steam::ActiveGame{0, *proc_name};
+        }
     }
 
     return std::nullopt;
@@ -162,6 +167,7 @@ void ReloadPluginConfig() {
     }
     ts3steam::PluginConfig new_cfg = ts3steam::LoadOrCreateConfig(g_config_path);
     g_detector->ClearCache();
+    g_detector->SetPollIntervalMs(new_cfg.process_poll_ms);
     const auto refreshed_game = ResolveCurrentActiveGame(new_cfg, *g_detector);
     g_controller->ReloadConfig(std::move(new_cfg), refreshed_game);
     if (g_bridge) {
@@ -175,7 +181,11 @@ LRESULT CALLBACK MsgWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
             if (!g_controller) {
                 return 0;
             }
-            const UINT debounce_ms = g_controller->Config().debounce_ms;
+            const auto& cfg = g_controller->Config();
+            UINT debounce_ms = cfg.debounce_ms;
+            if (cfg.process_poll_ms > 0 && debounce_ms >= cfg.process_poll_ms) {
+                debounce_ms = cfg.process_poll_ms / 2;
+            }
             if (debounce_ms > 0) {
                 SetTimer(hwnd, kTimerDebounce, debounce_ms, nullptr);
             } else {
@@ -266,7 +276,7 @@ const char* ts3plugin_name() {
 }
 
 const char* ts3plugin_version() {
-    return "1.0.0";
+    return "1.1.0";
 }
 
 int ts3plugin_apiVersion() {
@@ -311,12 +321,13 @@ int ts3plugin_init() {
         return 1;
     }
 
+    const uint32_t poll_ms = g_controller->Config().process_poll_ms;
     HWND target_hwnd = g_msg_hwnd;
     g_detector->Start([target_hwnd]() {
         if (target_hwnd && IsWindow(target_hwnd)) {
             PostMessageW(target_hwnd, kMsgSteamChanged, 0, 0);
         }
-    });
+    }, poll_ms);
 
     // 启动后异步派发一次初始化同步
     PostMessageW(g_msg_hwnd, kMsgInitialSync, 0, 0);

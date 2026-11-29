@@ -13,6 +13,7 @@ endif()
 add_library(steam_game_status_core STATIC
     src/nickname_formatter.cpp
     src/config.cpp
+    src/process_detector.cpp
     src/steam_appinfo.cpp
     src/steam_detector.cpp
     src/state_controller.cpp

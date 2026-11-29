@@ -43,8 +43,11 @@ public:
     /// 查询当前正在运行的 Steam AppID（跳过 ignore_ids；0 表示无有效游戏运行）
     static uint32_t QueryRunningAppIdFromRegistry(const std::unordered_set<uint32_t>& ignore_ids);
 
-    /// 启动后台事件驱动监听线程（使用 RegNotifyChangeKeyValue 零轮询）
-    void Start(std::function<void()> on_change_notify);
+    /// 启动后台事件驱动监听线程（使用 RegNotifyChangeKeyValue 零轮询，并支持可选的定时进程唤醒间隔）
+    void Start(std::function<void()> on_change_notify, uint32_t poll_interval_ms = 0);
+
+    /// 动态调整定时唤醒间隔（毫秒，0 表示仅事件驱动）
+    void SetPollIntervalMs(uint32_t ms);
 
     /// 停止后台监听线程并释放句柄
     void Stop();
@@ -63,6 +66,7 @@ private:
     void* reg_event_ = nullptr;  // HANDLE
     std::thread worker_;
     std::atomic<bool> running_{false};
+    std::atomic<uint32_t> poll_interval_ms_{0};
 
     std::optional<std::filesystem::path> cached_steam_root_;
     std::unordered_map<uint64_t, std::string> name_cache_;

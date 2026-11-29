@@ -421,11 +421,12 @@ uint32_t SteamDetector::QueryRunningAppIdFromRegistry(const std::unordered_set<u
 #endif
 }
 
-void SteamDetector::Start(std::function<void()> on_change_notify) {
+void SteamDetector::Start(std::function<void()> on_change_notify, uint32_t poll_interval_ms) {
     if (running_.load()) {
         return;
     }
     on_change_notify_ = std::move(on_change_notify);
+    poll_interval_ms_.store(poll_interval_ms);
 
 #ifdef _WIN32
     stop_event_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -433,6 +434,10 @@ void SteamDetector::Start(std::function<void()> on_change_notify) {
     running_.store(true);
     worker_ = std::thread(&SteamDetector::ThreadLoop, this);
 #endif
+}
+
+void SteamDetector::SetPollIntervalMs(uint32_t ms) {
+    poll_interval_ms_.store(ms);
 }
 
 void SteamDetector::Stop() {
@@ -473,9 +478,15 @@ void SteamDetector::ThreadLoop() {
             &hKey);
 
         if (open_rc != ERROR_SUCCESS) {
-            // Steam 注册表键尚不存在时退避 5 秒重试，收到退出事件立即结束
-            if (WaitForSingleObject(stop_h, 5000) == WAIT_OBJECT_0) {
+            // Steam 注册表键不存在时按 poll_interval_ms（或 5 秒）等待，确保非 Steam 进程检测依然工作
+            const uint32_t poll_ms = poll_interval_ms_.load();
+            const DWORD wait_ms = poll_ms > 0 ? poll_ms : 5000u;
+            const DWORD wait_rc = WaitForSingleObject(stop_h, wait_ms);
+            if (wait_rc == WAIT_OBJECT_0) {
                 break;
+            }
+            if (wait_rc == WAIT_TIMEOUT && poll_ms > 0 && on_change_notify_) {
+                on_change_notify_();
             }
             continue;
         }
@@ -493,13 +504,19 @@ void SteamDetector::ThreadLoop() {
             }
 
             HANDLE handles[2] = {stop_h, reg_h};
-            const DWORD wait_rc = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+            const uint32_t poll_ms = poll_interval_ms_.load();
+            const DWORD timeout = poll_ms > 0 ? poll_ms : INFINITE;
+            const DWORD wait_rc = WaitForMultipleObjects(2, handles, FALSE, timeout);
             if (wait_rc == WAIT_OBJECT_0) {
                 // 收到停止信号
                 RegCloseKey(hKey);
                 return;
             }
             if (wait_rc == WAIT_OBJECT_0 + 1) {
+                if (on_change_notify_) {
+                    on_change_notify_();
+                }
+            } else if (wait_rc == WAIT_TIMEOUT) {
                 if (on_change_notify_) {
                     on_change_notify_();
                 }

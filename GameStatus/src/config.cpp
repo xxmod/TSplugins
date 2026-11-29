@@ -77,6 +77,8 @@ std::string DefaultConfigContent() {
         "truncate_ellipsis=false\n"
         "; 状态变化防抖时间（毫秒），防止游戏闪退/重连时高频改名被服务器限流\n"
         "debounce_ms=1000\n"
+        "; 非 Steam 游戏/软件的进程检测间隔（毫秒，默认 3000，设为 0 可关闭进程检测）\n"
+        "process_poll_ms=3000\n"
         "; 未在 [Aliases] 指定简称时，是否优先使用 Steam 本地原生中文名 (true / false)\n"
         "prefer_chinese_name=true\n"
         "; 未能在 Steam 清单中找到游戏名时是否显示为 Steam#<AppID> (true / false)\n"
@@ -103,6 +105,7 @@ std::string DefaultConfigContent() {
         "252490=Rust\n"
         "271590=GTA5\n"
         "3240220=GTA5\n"
+        "2507950=三角洲\n"
         "; --- 战地系列 ---\n"
         "1238820=战地3\n"
         "1238860=战地4\n"
@@ -142,7 +145,29 @@ std::string DefaultConfigContent() {
         "774181=节奏医生\n"
         "1147550=不予播出\n"
         "1086940=BG3\n"
-        "2358720=黑神话:悟空\n";
+        "2358720=黑神话:悟空\n"
+        "\n"
+        "[ProcessAliases]\n"
+        "; 非 Steam 游戏与创作软件进程映射（按从上到下优先级匹配，不区分大小写）\n"
+        "; --- 竞技网游 ---\n"
+        "League of Legends.exe=LOL\n"
+        "LeagueClientUx.exe=LOL\n"
+        "VALORANT-Win64-Shipping.exe=无畏契约\n"
+        "VALORANT.exe=无畏契约\n"
+        "DeltaForceClient-Win64-Shipping.exe=三角洲\n"
+        "; --- 原神与常见二游 ---\n"
+        "YuanShen.exe=原神\n"
+        "GenshinImpact.exe=原神\n"
+        "StarRail.exe=星铁\n"
+        "ZenlessZoneZero.exe=绝区零\n"
+        "BH3.exe=崩坏3\n"
+        "Wuthering Waves.exe=鸣潮\n"
+        "Endfield.exe=终末地\n"
+        "; --- Adobe 创作软件 ---\n"
+        "Photoshop.exe=Ps\n"
+        "Lightroom.exe=LrC\n"
+        "Adobe Premiere Pro.exe=Pr\n"
+        "AfterFX.exe=Ae\n";
 }
 
 PluginConfig ParseConfigString(std::string_view content) {
@@ -159,7 +184,7 @@ PluginConfig ParseConfigString(std::string_view content) {
         content.remove_prefix(3);
     }
 
-    enum class Section { None, General, IgnoreAppIds, Aliases };
+    enum class Section { None, General, IgnoreAppIds, Aliases, ProcessAliases };
     Section section = Section::None;
 
     size_t start = 0;
@@ -187,6 +212,8 @@ PluginConfig ParseConfigString(std::string_view content) {
                 section = Section::IgnoreAppIds;
             } else if (sec_name == "aliases") {
                 section = Section::Aliases;
+            } else if (sec_name == "processaliases") {
+                section = Section::ProcessAliases;
             } else {
                 section = Section::None;
             }
@@ -229,6 +256,11 @@ PluginConfig ParseConfigString(std::string_view content) {
                     if (ParseUint32(raw_val, val)) {
                         cfg.debounce_ms = std::clamp<uint32_t>(val, 0, 10000);
                     }
+                } else if (key == "process_poll_ms") {
+                    uint32_t val = 0;
+                    if (ParseUint32(raw_val, val)) {
+                        cfg.process_poll_ms = (val == 0) ? 0u : std::clamp<uint32_t>(val, 500, 60000);
+                    }
                 } else if (key == "prefer_chinese_name") {
                     cfg.prefer_chinese_name = ParseBool(raw_val, cfg.prefer_chinese_name);
                 } else if (key == "fallback_unknown_app") {
@@ -248,6 +280,14 @@ PluginConfig ParseConfigString(std::string_view content) {
                 const std::string_view alias = Trim(raw_val);
                 if (ParseUint32(raw_key, app_id) && app_id != 0 && !alias.empty()) {
                     cfg.aliases[app_id] = std::string(alias);
+                }
+                break;
+            }
+            case Section::ProcessAliases: {
+                const std::string_view display = Trim(raw_val);
+                if (!raw_key.empty() && !display.empty()) {
+                    cfg.process_aliases.push_back(
+                        ProcessAlias{std::string(raw_key), std::string(display)});
                 }
                 break;
             }

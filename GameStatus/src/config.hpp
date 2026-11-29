@@ -6,8 +6,14 @@
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 namespace ts3steam {
+
+struct ProcessAlias {
+    std::string exe_name;
+    std::string display_name;
+};
 
 struct PluginConfig {
     bool enabled = true;
@@ -15,10 +21,12 @@ struct PluginConfig {
     size_t max_length = 30;
     bool truncate_ellipsis = false;
     uint32_t debounce_ms = 1000;
+    uint32_t process_poll_ms = 3000;
     bool prefer_chinese_name = true;
     bool fallback_unknown_app = false;
     std::unordered_set<uint32_t> ignore_app_ids;
     std::unordered_map<uint32_t, std::string> aliases;
+    std::vector<ProcessAlias> process_aliases;
 };
 
 /// 生成默认的 UTF-8 配置文件内容

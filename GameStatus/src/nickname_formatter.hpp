@@ -17,12 +17,13 @@ std::string TruncateUtf8CodePoints(std::string_view utf8, size_t max_code_points
 bool IsValidUtf8(std::string_view utf8);
 
 /// 格式化附加游戏名的客户端昵称：
-/// 优先保留完整的 base_nickname 与 separator，若总长度超过 max_code_points 则安全截断 game_name。
-/// 当剩余可用空间小于 1 个字符或游戏名为空时返回 std::nullopt。
+/// 按 format_template（需包含 {game} 和 {name}，缺省回退 "[{game}]{name}"）拼接。
+/// 优先保留完整的 base_nickname 与模板固定字符，若总长度超过 max_code_points 则安全截断 game_name。
+/// 当剩余可用空间小于 1 个字符、原昵称为空或游戏名为空时返回 std::nullopt。
 std::optional<std::string> FormatGameNickname(
     std::string_view base_nickname,
     std::string_view game_name,
-    std::string_view separator,
+    std::string_view format_template,
     size_t max_code_points,
     bool use_ellipsis);
 

@@ -123,7 +123,7 @@ void StateController::ApplyGameToServer(uint64_t schid, const ActiveGame& game) 
     const std::optional<std::string> target_opt = FormatGameNickname(
         base_nick,
         game.display_name,
-        config_.separator,
+        config_.format,
         config_.max_length,
         config_.truncate_ellipsis);
 

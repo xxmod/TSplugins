@@ -140,7 +140,7 @@ bool IsValidUtf8(std::string_view utf8) {
 std::optional<std::string> FormatGameNickname(
     std::string_view base_nickname,
     std::string_view game_name,
-    std::string_view separator,
+    std::string_view format_template,
     size_t max_code_points,
     bool use_ellipsis) {
     const std::string_view clean_game = TrimAsciiWhitespace(game_name);
@@ -148,30 +148,56 @@ std::optional<std::string> FormatGameNickname(
         return std::nullopt;
     }
 
+    constexpr std::string_view kDefaultFormat = "[{game}]{name}";
+    constexpr std::string_view kGameTag = "{game}";
+    constexpr std::string_view kNameTag = "{name}";
+
+    std::string_view tpl = format_template;
+    size_t game_pos = tpl.find(kGameTag);
+    size_t name_pos = tpl.find(kNameTag);
+    if (game_pos == std::string_view::npos || name_pos == std::string_view::npos) {
+        tpl = kDefaultFormat;
+        game_pos = tpl.find(kGameTag);
+        name_pos = tpl.find(kNameTag);
+    }
+
     const size_t base_len = CountUtf8CodePoints(base_nickname);
-    const size_t sep_len = CountUtf8CodePoints(separator);
-    if (max_code_points <= base_len + sep_len) {
+    const size_t tpl_fixed_len =
+        CountUtf8CodePoints(tpl) - CountUtf8CodePoints(kGameTag) - CountUtf8CodePoints(kNameTag);
+    const size_t fixed_len = base_len + tpl_fixed_len;
+    if (max_code_points <= fixed_len) {
         return std::nullopt;
     }
 
-    const size_t avail = max_code_points - base_len - sep_len;
+    const size_t avail = max_code_points - fixed_len;
     const size_t game_len = CountUtf8CodePoints(clean_game);
 
-    std::string result;
-    result.reserve(base_nickname.size() + separator.size() + clean_game.size());
-    result.append(base_nickname);
-    result.append(separator);
-
+    std::string formatted_game;
     if (game_len <= avail) {
-        result.append(clean_game);
-        return result;
+        formatted_game.assign(clean_game);
+    } else if (use_ellipsis && avail >= 2) {
+        formatted_game = TruncateUtf8CodePoints(clean_game, avail - 1);
+        formatted_game.append("\xE2\x80\xA6"); // UTF-8 U+2026 '…'
+    } else {
+        formatted_game = TruncateUtf8CodePoints(clean_game, avail);
     }
 
-    if (use_ellipsis && avail >= 2) {
-        result.append(TruncateUtf8CodePoints(clean_game, avail - 1));
-        result.append("\xE2\x80\xA6"); // UTF-8 U+2026 '…'
+    std::string result;
+    result.reserve(tpl.size() + base_nickname.size() + formatted_game.size());
+    if (game_pos < name_pos) {
+        const size_t after_game = game_pos + kGameTag.size();
+        result.append(tpl.substr(0, game_pos));
+        result.append(formatted_game);
+        result.append(tpl.substr(after_game, name_pos - after_game));
+        result.append(base_nickname);
+        result.append(tpl.substr(name_pos + kNameTag.size()));
     } else {
-        result.append(TruncateUtf8CodePoints(clean_game, avail));
+        const size_t after_name = name_pos + kNameTag.size();
+        result.append(tpl.substr(0, name_pos));
+        result.append(base_nickname);
+        result.append(tpl.substr(after_name, game_pos - after_name));
+        result.append(formatted_game);
+        result.append(tpl.substr(game_pos + kGameTag.size()));
     }
     return result;
 }

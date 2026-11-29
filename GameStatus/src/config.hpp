@@ -17,7 +17,7 @@ struct ProcessAlias {
 
 struct PluginConfig {
     bool enabled = true;
-    std::string separator = " - ";
+    std::string format = "[{game}]{name}";
     size_t max_length = 30;
     bool truncate_ellipsis = false;
     uint32_t debounce_ms = 1000;

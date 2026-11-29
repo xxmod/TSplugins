@@ -117,33 +117,47 @@ void TestUtf8Formatter() {
     EXPECT_EQ(cut_emoji, std::string("🎮🔥"));
     EXPECT_TRUE(IsValidUtf8(cut_emoji));
 
-    // 刚好 30 字符不截断
-    auto exact = FormatGameNickname("Player", "Counter-Strike 2", " - ", 30, false);
+    // 默认模板 [{game}]{name}，刚好 30 字符内不截断
+    auto exact = FormatGameNickname("Player", "Counter-Strike 2", "[{game}]{name}", 30, false);
     EXPECT_TRUE(exact.has_value());
-    EXPECT_EQ(*exact, std::string("Player - Counter-Strike 2"));
-    EXPECT_EQ(CountUtf8CodePoints(*exact), size_t(25));
+    EXPECT_EQ(*exact, std::string("[Counter-Strike 2]Player"));
+    EXPECT_EQ(CountUtf8CodePoints(*exact), size_t(24));
 
-    // 超长截断（保留原名，按中文码点边界截断游戏名）
-    auto trunc = FormatGameNickname("小明同学", "赛博朋克2077：往日之影终极典藏版", " - ", 15, false);
+    // 超长截断（保留完整原名与方括号，按中文码点边界截断游戏名）
+    // "小明同学" 4 + "[]" 2 = 6 固定字符，15 - 6 = 9 个可用字符 -> "赛博朋克2077："
+    auto trunc = FormatGameNickname("小明同学", "赛博朋克2077：往日之影终极典藏版", "[{game}]{name}", 15, false);
     EXPECT_TRUE(trunc.has_value());
     EXPECT_TRUE(IsValidUtf8(*trunc));
     EXPECT_EQ(CountUtf8CodePoints(*trunc), size_t(15));
-    EXPECT_EQ(*trunc, std::string("小明同学 - 赛博朋克2077"));
+    EXPECT_EQ(*trunc, std::string("[赛博朋克2077：]小明同学"));
 
     // 启用省略号
-    auto ellipsis = FormatGameNickname("小明同学", "赛博朋克2077：往日之影", " - ", 15, true);
+    auto ellipsis = FormatGameNickname("小明同学", "赛博朋克2077：往日之影", "[{game}]{name}", 15, true);
     EXPECT_TRUE(ellipsis.has_value());
     EXPECT_TRUE(IsValidUtf8(*ellipsis));
     EXPECT_EQ(CountUtf8CodePoints(*ellipsis), size_t(15));
-    EXPECT_EQ(*ellipsis, std::string("小明同学 - 赛博朋克207…"));
+    EXPECT_EQ(*ellipsis, std::string("[赛博朋克2077…]小明同学"));
 
     // 仅剩 1 个字符空间时仍保留完整原名并拼接 1 个字符
-    auto one_char = FormatGameNickname("012345678901234567890", "CS2", " - ", 25, true);
+    auto one_char = FormatGameNickname("0123456789012345678901", "CS2", "[{game}]{name}", 25, true);
     EXPECT_TRUE(one_char.has_value());
-    EXPECT_EQ(*one_char, std::string("012345678901234567890 - C"));
+    EXPECT_EQ(*one_char, std::string("[C]0123456789012345678901"));
 
-    // 原昵称占满空间时放弃修改 (23 + 3 = 26 > 25)
-    auto no_room = FormatGameNickname("这是一个超级无敌长的测试原昵称啊啊啊啊啊啊啊啊", "CS2", " - ", 25, false);
+    // 自定义顺序模板（含空格）与无效模板回退测试
+    auto space_tpl = FormatGameNickname("Player", "CS2", "[{game}] {name}", 30, false);
+    EXPECT_TRUE(space_tpl.has_value());
+    EXPECT_EQ(*space_tpl, std::string("[CS2] Player"));
+
+    auto suffix_tpl = FormatGameNickname("Player", "CS2", "{name} - {game}", 30, false);
+    EXPECT_TRUE(suffix_tpl.has_value());
+    EXPECT_EQ(*suffix_tpl, std::string("Player - CS2"));
+
+    auto invalid_tpl = FormatGameNickname("Player", "CS2", "invalid_tpl", 30, false);
+    EXPECT_TRUE(invalid_tpl.has_value());
+    EXPECT_EQ(*invalid_tpl, std::string("[CS2]Player"));
+
+    // 原昵称占满空间时放弃修改 (23 + 2 = 25 >= 25)
+    auto no_room = FormatGameNickname("这是一个超级无敌长的测试原昵称啊啊啊啊啊啊啊啊", "CS2", "[{game}]{name}", 25, false);
     EXPECT_TRUE(!no_room.has_value());
 }
 
@@ -155,7 +169,7 @@ void TestConfigParser() {
         "; 注释\n"
         "[General]\r\n"
         "enabled=false\r\n"
-        "separator= | \r\n"
+        "format=[{game}] {name}\r\n"
         "max_length=28\r\n"
         "truncate_ellipsis=true\r\n"
         "debounce_ms=500\r\n"
@@ -170,7 +184,7 @@ void TestConfigParser() {
 
     PluginConfig cfg = ParseConfigString(ini);
     EXPECT_EQ(cfg.enabled, false);
-    EXPECT_EQ(cfg.separator, std::string(" | "));
+    EXPECT_EQ(cfg.format, std::string("[{game}] {name}"));
     EXPECT_EQ(cfg.max_length, size_t(28));
     EXPECT_EQ(cfg.truncate_ellipsis, true);
     EXPECT_EQ(cfg.debounce_ms, uint32_t(500));
@@ -181,10 +195,10 @@ void TestConfigParser() {
     EXPECT_EQ(cfg.aliases[730], std::string("CS2"));
     EXPECT_EQ(cfg.aliases[2358720], std::string("黑神话:悟空"));
 
-    // 验证默认模板中的 separator= - 保留前后空格及常用简称/忽略项
+    // 验证默认模板中的 format=[{game}]{name} 及常用简称/忽略项
     PluginConfig def = MakeTestConfig();
     EXPECT_EQ(def.enabled, true);
-    EXPECT_EQ(def.separator, std::string(" - "));
+    EXPECT_EQ(def.format, std::string("[{game}]{name}"));
     EXPECT_EQ(def.max_length, size_t(30));
     EXPECT_EQ(def.process_poll_ms, uint32_t(3000));
     EXPECT_EQ(def.prefer_chinese_name, true);
@@ -261,18 +275,18 @@ void TestStateControllerLifecycle() {
 
     // 1. 启动游戏 -> 当前激活服务器改名
     ctrl.OnGameDetected(ActiveGame{730, "CS2"});
-    EXPECT_EQ(bridge.servers[1].nickname, std::string("张三 - CS2"));
+    EXPECT_EQ(bridge.servers[1].nickname, std::string("[CS2]张三"));
     EXPECT_EQ(bridge.servers[2].nickname, std::string("ZhangSan"));
 
-    // 2. 切换游戏 A -> 游戏 B：绝不叠加后缀
+    // 2. 切换游戏 A -> 游戏 B：绝不叠加前后缀
     ctrl.OnGameDetected(ActiveGame{570, "Dota 2"});
-    EXPECT_EQ(bridge.servers[1].nickname, std::string("张三 - Dota 2"));
+    EXPECT_EQ(bridge.servers[1].nickname, std::string("[Dota 2]张三"));
 
     // 3. 玩游戏期间切换服务器标签页 1 -> 2：先恢复 1，再修改 2
     bridge.active_schid = 2;
     ctrl.OnActiveServerChanged(2);
     EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
-    EXPECT_EQ(bridge.servers[2].nickname, std::string("ZhangSan - Dota 2"));
+    EXPECT_EQ(bridge.servers[2].nickname, std::string("[Dota 2]ZhangSan"));
 
     // 4. 关闭游戏 -> 恢复标签页 2
     ctrl.OnGameDetected(std::nullopt);
@@ -280,13 +294,13 @@ void TestStateControllerLifecycle() {
 
     // 5. 玩游戏期间用户手动改名 -> 不被覆盖，关闭游戏也不强行改回旧名
     ctrl.OnGameDetected(ActiveGame{730, "CS2"});
-    EXPECT_EQ(bridge.servers[2].nickname, std::string("ZhangSan - CS2"));
+    EXPECT_EQ(bridge.servers[2].nickname, std::string("[CS2]ZhangSan"));
     bridge.servers[2].nickname = "手工新名字";
     ctrl.OnSelfNicknameUpdated(2, "手工新名字");
     ctrl.OnGameDetected(std::nullopt);
     EXPECT_EQ(bridge.servers[2].nickname, std::string("手工新名字"));
 
-    // 6. 玩着游戏时连接上新的激活标签页 -> 自动加上后缀
+    // 6. 玩着游戏时连接上新的激活标签页 -> 自动加上显示格式
     bridge.servers[3] = {false, "Player3"};
     bridge.active_schid = 3;
     ctrl.OnActiveServerChanged(3);
@@ -294,19 +308,19 @@ void TestStateControllerLifecycle() {
     EXPECT_EQ(bridge.servers[3].nickname, std::string("Player3")); // 未连上不改
     bridge.servers[3].connected = true;
     ctrl.OnConnectStatusChanged(3, true);
-    EXPECT_EQ(bridge.servers[3].nickname, std::string("Player3 - Apex"));
+    EXPECT_EQ(bridge.servers[3].nickname, std::string("[Apex]Player3"));
 
     // 7. 暂停开关 -> 立即恢复原名；重新启用 -> 立即应用
     ctrl.SetEnabled(false);
     EXPECT_EQ(bridge.servers[3].nickname, std::string("Player3"));
     ctrl.SetEnabled(true);
-    EXPECT_EQ(bridge.servers[3].nickname, std::string("Player3 - Apex"));
+    EXPECT_EQ(bridge.servers[3].nickname, std::string("[Apex]Player3"));
 
     // 8. 热重载配置（更改简称 & 忽略列表）
     PluginConfig new_cfg = MakeTestConfig();
     new_cfg.aliases[1172470] = "Apex Legends";
     ctrl.ReloadConfig(new_cfg, ActiveGame{1172470, "Apex Legends"});
-    EXPECT_EQ(bridge.servers[3].nickname, std::string("Player3 - Apex Legends"));
+    EXPECT_EQ(bridge.servers[3].nickname, std::string("[Apex Legends]Player3"));
 
     // 9. 插件卸载恢复
     ctrl.RestoreAll();

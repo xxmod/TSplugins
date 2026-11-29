@@ -69,8 +69,8 @@ std::string DefaultConfigContent() {
         "[General]\n"
         "; 是否启用自动改名 (true / false)\n"
         "enabled=true\n"
-        "; 昵称与游戏名之间的分隔符（保留前后空格，默认 \" - \"）\n"
-        "separator= - \n"
+        "; 昵称显示模板（支持 {game} 和 {name} 占位符，保留空格，默认 \"[{game}]{name}\"）\n"
+        "format=[{game}]{name}\n"
         "; TS3 昵称最大字符数（默认 30，不建议超过服务端允许上限）\n"
         "max_length=30\n"
         "; 游戏名超长截断时是否在末尾加省略号 \"…\" (true / false)\n"
@@ -241,9 +241,11 @@ PluginConfig ParseConfigString(std::string_view content) {
                 const std::string key = ToLowerAscii(raw_key);
                 if (key == "enabled") {
                     cfg.enabled = ParseBool(raw_val, cfg.enabled);
-                } else if (key == "separator") {
-                    // 故意保留等号右侧的空格，例如 " - "
-                    cfg.separator = std::string(raw_val);
+                } else if (key == "format") {
+                    // 故意保留等号右侧的空格，例如 "[{game}] {name}"
+                    if (!raw_val.empty()) {
+                        cfg.format = std::string(raw_val);
+                    }
                 } else if (key == "max_length") {
                     uint32_t val = 0;
                     if (ParseUint32(raw_val, val)) {

@@ -276,7 +276,7 @@ const char* ts3plugin_name() {
 }
 
 const char* ts3plugin_version() {
-    return "1.1.0";
+    return "1.2.0";
 }
 
 int ts3plugin_apiVersion() {
@@ -395,7 +395,7 @@ void ts3plugin_initMenus(struct PluginMenuItem*** menuItems, char** menuIcon) {
     }
 
     (*menuItems)[0] = CreateMenuItem(
-        PLUGIN_MENU_TYPE_GLOBAL, kMenuToggleEnabled, "启用 / 暂停游戏状态后缀");
+        PLUGIN_MENU_TYPE_GLOBAL, kMenuToggleEnabled, "启用 / 暂停游戏状态显示");
     (*menuItems)[1] = CreateMenuItem(
         PLUGIN_MENU_TYPE_GLOBAL, kMenuOpenConfig, "打开配置文件 (steam_game_status.ini)");
     (*menuItems)[2] = CreateMenuItem(
@@ -425,8 +425,8 @@ void ts3plugin_onMenuItemEvent(
                 g_controller->SetEnabled(next);
                 if (g_ts3_functions.printMessageToCurrentTab) {
                     g_ts3_functions.printMessageToCurrentTab(
-                        next ? "[SteamGameStatus] 已启用游戏状态后缀。"
-                             : "[SteamGameStatus] 已暂停游戏状态后缀并恢复原昵称。");
+                        next ? "[SteamGameStatus] 已启用游戏状态显示。"
+                             : "[SteamGameStatus] 已暂停游戏状态显示并恢复原昵称。");
                 }
             }
             break;

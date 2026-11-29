@@ -20,6 +20,7 @@
 #include "plugin.h"
 
 #include "config.hpp"
+#include "idle_detector.hpp"
 #include "process_detector.hpp"
 #include "rules_updater.hpp"
 #include "state_controller.hpp"
@@ -122,6 +123,17 @@ std::unique_ptr<Ts3ClientBridge> g_bridge;
 std::unique_ptr<ts3steam::StateController> g_controller;
 std::unique_ptr<ts3steam::SteamDetector> g_detector;
 std::unique_ptr<ts3steam::RulesUpdater> g_updater;
+std::unique_ptr<ts3steam::SystemIdleMonitor> g_idle_monitor;
+
+uint32_t ComputeEffectivePollMs(const ts3steam::PluginConfig& cfg) {
+    if (cfg.process_poll_ms > 0) {
+        return cfg.process_poll_ms;
+    }
+    if (cfg.idle_away_enabled) {
+        return 3000u;
+    }
+    return 0u;
+}
 
 ts3steam::PluginConfig LoadEffectiveConfig() {
     ts3steam::PluginConfig local = ts3steam::LoadOrCreateConfig(g_config_path);
@@ -132,6 +144,11 @@ ts3steam::PluginConfig LoadEffectiveConfig() {
 std::optional<ts3steam::ActiveGame> ResolveCurrentActiveGame(
     const ts3steam::PluginConfig& cfg,
     ts3steam::SteamDetector& detector) {
+    if (cfg.idle_away_enabled && cfg.idle_away_minutes > 0 && !cfg.idle_away_text.empty() &&
+        g_idle_monitor && g_idle_monitor->IsIdleForMinutes(cfg.idle_away_minutes)) {
+        return ts3steam::ActiveGame{0, cfg.idle_away_text};
+    }
+
     const uint32_t app_id = ts3steam::SteamDetector::QueryRunningAppIdFromRegistry(cfg.ignore_app_ids);
     if (app_id != 0) {
         auto alias_it = cfg.aliases.find(app_id);
@@ -188,7 +205,7 @@ void ReloadPluginConfig() {
     }
     ts3steam::PluginConfig new_cfg = LoadEffectiveConfig();
     g_detector->ClearCache();
-    g_detector->SetPollIntervalMs(new_cfg.process_poll_ms);
+    g_detector->SetPollIntervalMs(ComputeEffectivePollMs(new_cfg));
     const auto refreshed_game = ResolveCurrentActiveGame(new_cfg, *g_detector);
     g_controller->ReloadConfig(std::move(new_cfg), refreshed_game);
     if (g_bridge) {
@@ -234,9 +251,10 @@ LRESULT CALLBACK MsgWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam
                 return 0;
             }
             const auto& cfg = g_controller->Config();
+            const uint32_t eff_poll_ms = ComputeEffectivePollMs(cfg);
             UINT debounce_ms = cfg.debounce_ms;
-            if (cfg.process_poll_ms > 0 && debounce_ms >= cfg.process_poll_ms) {
-                debounce_ms = cfg.process_poll_ms / 2;
+            if (eff_poll_ms > 0 && debounce_ms >= eff_poll_ms) {
+                debounce_ms = eff_poll_ms / 2;
             }
             if (debounce_ms > 0) {
                 SetTimer(hwnd, kTimerDebounce, debounce_ms, nullptr);
@@ -352,7 +370,7 @@ const char* ts3plugin_name() {
 }
 
 const char* ts3plugin_version() {
-    return "1.3.0";
+    return "1.4.0";
 }
 
 int ts3plugin_apiVersion() {
@@ -391,9 +409,11 @@ int ts3plugin_init() {
     g_controller = std::make_unique<ts3steam::StateController>(*g_bridge, std::move(cfg));
     g_detector = std::make_unique<ts3steam::SteamDetector>();
     g_updater = std::make_unique<ts3steam::RulesUpdater>();
+    g_idle_monitor = std::make_unique<ts3steam::SystemIdleMonitor>();
 
     if (!CreateMsgWindow()) {
         g_bridge->LogWarn("创建消息派发窗口失败，插件初始化中止。");
+        g_idle_monitor.reset();
         g_updater.reset();
         g_detector.reset();
         g_controller.reset();
@@ -401,7 +421,7 @@ int ts3plugin_init() {
         return 1;
     }
 
-    const uint32_t poll_ms = g_controller->Config().process_poll_ms;
+    const uint32_t poll_ms = ComputeEffectivePollMs(g_controller->Config());
     HWND target_hwnd = g_msg_hwnd;
     g_detector->Start([target_hwnd]() {
         if (target_hwnd && IsWindow(target_hwnd)) {
@@ -430,6 +450,7 @@ void ts3plugin_shutdown() {
     }
     DestroyMsgWindow();
 
+    g_idle_monitor.reset();
     g_updater.reset();
     g_detector.reset();
     g_controller.reset();

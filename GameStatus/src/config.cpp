@@ -86,7 +86,13 @@ std::string DefaultConfigContent() {
         "; 是否在启动 TS3 时自动从云端拉取最新游戏规则库 (true / false)\n"
         "auto_update_rules=true\n"
         "; 云端规则库地址（留空关闭，可替换为镜像地址；本地配置优先级高于云端）\n"
-        "rules_url=https://raw.githubusercontent.com/xxmod/TSplugins/master/GameStatus/rules.ini\n"
+        "rules_url=https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/rules.ini\n"
+        "; 是否启用无操作自动显示离开 (true / false)\n"
+        "idle_away_enabled=true\n"
+        "; 鼠标、键盘与手柄均无操作多少分钟后显示离开（默认 5）\n"
+        "idle_away_minutes=5\n"
+        "; 自动离开时显示的标签文本（套用 format 模板，默认 \"离开\" -> \"[离开]用户名\"）\n"
+        "idle_away_text=离开\n"
         "\n"
         "[IgnoreAppIds]\n"
         "; 忽略的 Steam 工具或壁纸软件，格式：AppID=备注名\n"
@@ -149,6 +155,7 @@ std::string DefaultConfigContent() {
         "1147550=不予播出\n"
         "1086940=BG3\n"
         "2358720=黑神话:悟空\n"
+        "1868140=潜水员戴夫\n"
         "; --- 音游 ---\n"
         "774181=节奏医生\n"
         "774171=喵斯快跑\n"
@@ -311,6 +318,18 @@ void ParseIniInternal(std::string_view content, bool include_general, PluginConf
                     cfg.auto_update_rules = ParseBool(raw_val, cfg.auto_update_rules);
                 } else if (key == "rules_url") {
                     cfg.rules_url = std::string(Trim(raw_val));
+                } else if (key == "idle_away_enabled") {
+                    cfg.idle_away_enabled = ParseBool(raw_val, cfg.idle_away_enabled);
+                } else if (key == "idle_away_minutes") {
+                    uint32_t val = 0;
+                    if (ParseUint32(raw_val, val)) {
+                        cfg.idle_away_minutes = std::clamp<uint32_t>(val, 1, 1440);
+                    }
+                } else if (key == "idle_away_text") {
+                    const std::string_view text = Trim(raw_val);
+                    if (!text.empty()) {
+                        cfg.idle_away_text = std::string(text);
+                    }
                 }
                 break;
             }

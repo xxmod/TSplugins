@@ -1,4 +1,5 @@
 #include "config.hpp"
+#include "idle_detector.hpp"
 #include "nickname_formatter.hpp"
 #include "process_detector.hpp"
 #include "state_controller.hpp"
@@ -216,6 +217,7 @@ void TestConfigParser() {
     EXPECT_EQ(def.aliases[1145350], std::string("哈迪斯2"));
     EXPECT_EQ(def.aliases[359550], std::string("彩六"));
     EXPECT_EQ(def.aliases[2507950], std::string("三角洲"));
+    EXPECT_EQ(def.aliases[1868140], std::string("潜水员戴夫"));
 }
 
 void TestVdfAndAcfParser() {
@@ -538,7 +540,7 @@ void TestRemoteRulesMerge() {
     EXPECT_EQ(def.auto_update_rules, true);
     EXPECT_EQ(
         def.rules_url,
-        std::string("https://raw.githubusercontent.com/xxmod/TSplugins/master/GameStatus/rules.ini"));
+        std::string("https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/rules.ini"));
 
     // 2. HTML 错误页应安全解析为空规则
     const RemoteRules bad = ParseRemoteRulesString("<html><body>404 Not Found</body></html>");
@@ -614,6 +616,72 @@ void TestRemoteRulesMerge() {
     }
 }
 
+void TestIdleAway() {
+    using namespace ts3steam;
+
+    // 1. 配置默认与自定义解析
+    PluginConfig def = MakeTestConfig();
+    EXPECT_EQ(def.idle_away_enabled, true);
+    EXPECT_EQ(def.idle_away_minutes, uint32_t(5));
+    EXPECT_EQ(def.idle_away_text, std::string("离开"));
+
+    const PluginConfig custom = ParseConfigString(
+        "[General]\n"
+        "idle_away_enabled=false\n"
+        "idle_away_minutes=10\n"
+        "idle_away_text=挂机中\n");
+    EXPECT_EQ(custom.idle_away_enabled, false);
+    EXPECT_EQ(custom.idle_away_minutes, uint32_t(10));
+    EXPECT_EQ(custom.idle_away_text, std::string("挂机中"));
+
+    // 2. IdleTracker：键鼠 + 手柄联合空闲检测
+    constexpr uint64_t kFiveMinMs = 5ull * 60ull * 1000ull;
+    IdleTracker tracker(1000);
+    EXPECT_TRUE(!tracker.IsIdleAtLeast(1000, kFiveMinMs));
+
+    // 4 分 59 秒时不触发
+    tracker.Observe(1000 + kFiveMinMs - 1000, kFiveMinMs - 1000, false);
+    EXPECT_TRUE(!tracker.IsIdleAtLeast(1000 + kFiveMinMs - 1000, kFiveMinMs));
+
+    // 满 5 分钟前有手柄操作 -> 重置计时，不触发离开
+    tracker.Observe(1000 + kFiveMinMs - 500, kFiveMinMs - 500, true);
+    EXPECT_TRUE(!tracker.IsIdleAtLeast(1000 + kFiveMinMs, kFiveMinMs));
+
+    // 手柄也无操作满 5 分钟 -> 触发离开
+    const uint64_t idle_trigger_ts = 1000 + kFiveMinMs - 500 + kFiveMinMs;
+    tracker.Observe(idle_trigger_ts, idle_trigger_ts - 1000, false);
+    EXPECT_TRUE(tracker.IsIdleAtLeast(idle_trigger_ts, kFiveMinMs));
+
+    // 键鼠重新操作 -> 立刻解除离开
+    tracker.Observe(idle_trigger_ts + 3000, 200, false);
+    EXPECT_TRUE(!tracker.IsIdleAtLeast(idle_trigger_ts + 3000, kFiveMinMs));
+
+    // 再次满 5 分钟进入离开，然后靠手柄重新操作解除离开
+    const uint64_t idle_again_ts = idle_trigger_ts + 3000 - 200 + kFiveMinMs;
+    tracker.Observe(idle_again_ts, idle_again_ts - idle_trigger_ts, false);
+    EXPECT_TRUE(tracker.IsIdleAtLeast(idle_again_ts, kFiveMinMs));
+    tracker.Observe(idle_again_ts + 3000, kFiveMinMs + 5000, true);
+    EXPECT_TRUE(!tracker.IsIdleAtLeast(idle_again_ts + 3000, kFiveMinMs));
+
+    // 3. 离开优先状态切换验证：游戏中 -> 离开 -> 恢复游戏 -> 关游戏
+    MockClientBridge bridge;
+    bridge.active_schid = 1;
+    bridge.servers[1] = {true, "张三"};
+    StateController ctrl(bridge, def);
+
+    ctrl.OnGameDetected(ActiveGame{1868140, "潜水员戴夫"});
+    EXPECT_EQ(bridge.servers[1].nickname, std::string("[潜水员戴夫]张三"));
+
+    ctrl.OnGameDetected(ActiveGame{0, def.idle_away_text});
+    EXPECT_EQ(bridge.servers[1].nickname, std::string("[离开]张三"));
+
+    ctrl.OnGameDetected(ActiveGame{1868140, "潜水员戴夫"});
+    EXPECT_EQ(bridge.servers[1].nickname, std::string("[潜水员戴夫]张三"));
+
+    ctrl.OnGameDetected(std::nullopt);
+    EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+}
+
 void TestLocalSteamReadOnlySmoke() {
     using namespace ts3steam;
     auto steam_path = SteamDetector::ReadSteamPathFromRegistry();
@@ -663,6 +731,7 @@ int main() {
     TestBinaryAppInfoParser();
     TestProcessDetector();
     TestRemoteRulesMerge();
+    TestIdleAway();
     TestLocalSteamReadOnlySmoke();
 
     std::cout << "单元测试汇总: PASS=" << g_passed << ", FAIL=" << g_failed << "\n";

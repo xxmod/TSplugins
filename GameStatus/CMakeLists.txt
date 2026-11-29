@@ -13,6 +13,7 @@ endif()
 add_library(steam_game_status_core STATIC
     src/nickname_formatter.cpp
     src/config.cpp
+    src/idle_detector.cpp
     src/process_detector.cpp
     src/rules_updater.cpp
     src/steam_appinfo.cpp
@@ -37,6 +38,7 @@ target_link_libraries(steam_game_status_win64 PRIVATE
     user32
     shell32
     winhttp
+    winmm
 )
 
 add_executable(steam_game_status_tests
@@ -45,5 +47,7 @@ add_executable(steam_game_status_tests
 target_link_libraries(steam_game_status_tests PRIVATE
     steam_game_status_core
     advapi32
+    user32
     winhttp
+    winmm
 )

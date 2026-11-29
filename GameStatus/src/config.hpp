@@ -25,7 +25,10 @@ struct PluginConfig {
     bool prefer_chinese_name = true;
     bool fallback_unknown_app = false;
     bool auto_update_rules = true;
-    std::string rules_url = "https://raw.githubusercontent.com/xxmod/TSplugins/master/GameStatus/rules.ini";
+    std::string rules_url = "https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/rules.ini";
+    bool idle_away_enabled = true;
+    uint32_t idle_away_minutes = 5;
+    std::string idle_away_text = "离开";
     std::unordered_set<uint32_t> ignore_app_ids;
     std::unordered_map<uint32_t, std::string> aliases;
     std::vector<ProcessAlias> process_aliases;

@@ -1,0 +1,6 @@
+build/
+dist/
+rust_df/target/
+third_party/DeepFilterNet/
+*.user
+*.pdb

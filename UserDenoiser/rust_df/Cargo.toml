@@ -1,0 +1,30 @@
+[workspace]
+
+[package]
+name = "user_denoiser_df"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "user_denoiser_df"
+crate-type = ["staticlib"]
+
+[dependencies]
+deep_filter = { path = "../third_party/DeepFilterNet/libDF", default-features = false, features = ["tract", "default-model"] }
+ndarray = "=0.15.6"
+tract-core = "=0.21.4"
+tract-data = "=0.21.4"
+tract-hir = "=0.21.4"
+tract-linalg = "=0.21.4"
+tract-nnef = "=0.21.4"
+tract-onnx = "=0.21.4"
+tract-onnx-opl = "=0.21.4"
+tract-pulse = "=0.21.4"
+tract-pulse-opl = "=0.21.4"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"

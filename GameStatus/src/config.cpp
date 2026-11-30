@@ -191,6 +191,8 @@ std::string DefaultConfigContent() {
         "Wuthering Waves.exe=鸣潮\n"
         "Arknights.exe=明日方舟\n"
         "Endfield.exe=终末地\n"
+        "AzurPromilia.exe=蓝色星原\n"
+        "AzurPromiliaJP.exe=蓝色星原\n"
         "; --- 音游 ---\n"
         "osu!.exe=osu!\n"
         "; --- 暴雪战网 ---\n"

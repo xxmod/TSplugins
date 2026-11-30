@@ -518,6 +518,10 @@ void TestProcessDetector() {
     EXPECT_TRUE(m_ak.has_value());
     EXPECT_EQ(*m_ak, std::string("明日方舟"));
 
+    auto m_az = MatchRunningProcessAlias({"AzurPromilia.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_az.has_value());
+    EXPECT_EQ(*m_az, std::string("蓝色星原"));
+
     // 优先级校验：同时开着 PS 和 LOL 时优先显示 LOL
     auto m_prio = MatchRunningProcessAlias({"Photoshop.exe", "League of Legends.exe"}, def.process_aliases);
     EXPECT_TRUE(m_prio.has_value());
@@ -607,6 +611,9 @@ void TestRemoteRulesMerge() {
             auto ak = MatchRunningProcessAlias({"Arknights.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(ak.has_value());
             EXPECT_EQ(*ak, std::string("明日方舟"));
+            auto az = MatchRunningProcessAlias({"AzurPromilia.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(az.has_value());
+            EXPECT_EQ(*az, std::string("蓝色星原"));
             auto df = MatchRunningProcessAlias(
                 {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(df.has_value());

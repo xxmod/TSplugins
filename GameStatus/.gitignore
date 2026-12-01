@@ -10,3 +10,7 @@ third_party/
 *.ts3_plugin
 .vs/
 out/
+!release/
+!release/core_win64.dll
+!release/manifest.json
+!release/steam_game_status.ts3_plugin

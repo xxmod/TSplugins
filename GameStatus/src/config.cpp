@@ -87,6 +87,10 @@ std::string DefaultConfigContent() {
         "auto_update_rules=true\n"
         "; 云端规则库地址（留空关闭，可替换为镜像地址；本地配置优先级高于云端）\n"
         "rules_url=https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/rules.ini\n"
+        "; 是否在启动 TS3 时自动检测并预下载插件本体更新到 A/B 备用槽位 (true / false)\n"
+        "auto_update_core=true\n"
+        "; 插件本体更新清单 manifest.json 地址（留空关闭）\n"
+        "core_manifest_url=https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/release/manifest.json\n"
         "; 是否启用无操作自动显示离开 (true / false)\n"
         "idle_away_enabled=true\n"
         "; 鼠标、键盘与手柄均无操作多少分钟后显示离开（默认 5）\n"
@@ -354,6 +358,10 @@ void ParseIniInternal(std::string_view content, bool include_general, PluginConf
                     cfg.auto_update_rules = ParseBool(raw_val, cfg.auto_update_rules);
                 } else if (key == "rules_url") {
                     cfg.rules_url = std::string(Trim(raw_val));
+                } else if (key == "auto_update_core") {
+                    cfg.auto_update_core = ParseBool(raw_val, cfg.auto_update_core);
+                } else if (key == "core_manifest_url") {
+                    cfg.core_manifest_url = std::string(Trim(raw_val));
                 } else if (key == "idle_away_enabled") {
                     cfg.idle_away_enabled = ParseBool(raw_val, cfg.idle_away_enabled);
                 } else if (key == "idle_away_minutes") {

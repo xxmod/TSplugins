@@ -26,6 +26,8 @@ struct PluginConfig {
     bool fallback_unknown_app = false;
     bool auto_update_rules = true;
     std::string rules_url = "https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/rules.ini";
+    bool auto_update_core = true;
+    std::string core_manifest_url = "https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/release/manifest.json";
     bool idle_away_enabled = true;
     uint32_t idle_away_minutes = 5;
     std::string idle_away_text = "离开";

@@ -1,3 +1,4 @@
+#include "ab_slot.hpp"
 #include "config.hpp"
 #include "idle_detector.hpp"
 #include "nickname_formatter.hpp"
@@ -10,6 +11,7 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -825,6 +827,112 @@ void TestLocalSteamReadOnlySmoke() {
     }
 }
 
+void TestAbSlotAndManifest() {
+    using namespace ts3steam;
+
+    // 1. CompareSemVer
+    EXPECT_EQ(CompareSemVer("1.4.0", "1.5.0"), -1);
+    EXPECT_EQ(CompareSemVer("1.2.0", "1.10.0"), -1);
+    EXPECT_EQ(CompareSemVer("1.5.0", "v1.5.0"), 0);
+    EXPECT_EQ(CompareSemVer("2.0.0", "1.9.9"), 1);
+    EXPECT_EQ(CompareSemVer("1.5", "1.5.0"), 0);
+
+    // 2. ComputeSha256Hex 标准测试向量
+    EXPECT_EQ(
+        ComputeSha256Hex(nullptr, 0),
+        std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    const char abc[] = "abc";
+    EXPECT_EQ(
+        ComputeSha256Hex(reinterpret_cast<const uint8_t*>(abc), 3),
+        std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+
+    // 3. SlotState 序列化、解析与原子落盘
+    const SlotState parsed_b = ParseSlotState("\xEF\xBB\xBF" "active=b\r\npending=true\r\nversion=1.5.0\r\n");
+    EXPECT_TRUE(parsed_b.active == SlotId::B);
+    EXPECT_EQ(parsed_b.pending, true);
+    EXPECT_EQ(parsed_b.version, std::string("1.5.0"));
+    EXPECT_EQ(OtherSlot(SlotId::A), SlotId::B);
+    EXPECT_EQ(OtherSlot(SlotId::B), SlotId::A);
+
+    const std::filesystem::path temp_dir =
+        std::filesystem::temp_directory_path() / "ts3_ab_slot_unit_test";
+    std::error_code ec;
+    std::filesystem::remove_all(temp_dir, ec);
+    const std::filesystem::path state_path = temp_dir / "active_slot.ini";
+    EXPECT_TRUE(SaveSlotStateFileAtomic(state_path, parsed_b));
+    const SlotState loaded = LoadSlotStateFile(state_path);
+    EXPECT_TRUE(loaded.active == SlotId::B);
+    EXPECT_EQ(loaded.pending, true);
+    EXPECT_EQ(loaded.version, std::string("1.5.0"));
+    std::filesystem::remove_all(temp_dir, ec);
+
+    // 4. DetectSelfSlot
+    const auto slot_a = DetectSelfSlot(L"C:\\Plugins\\steam_game_status\\slot_a\\core_win64.dll");
+    EXPECT_TRUE(slot_a.has_value());
+    EXPECT_EQ(slot_a->current_slot, SlotId::A);
+    EXPECT_EQ(slot_a->ab_root.filename().wstring(), std::wstring(L"steam_game_status"));
+
+    const auto slot_b = DetectSelfSlot(L"C:\\Plugins\\steam_game_status\\slot_B\\core_win64.dll");
+    EXPECT_TRUE(slot_b.has_value());
+    EXPECT_EQ(slot_b->current_slot, SlotId::B);
+
+    const auto non_slot = DetectSelfSlot(L"C:\\Plugins\\steam_game_status_win64.dll");
+    EXPECT_TRUE(!non_slot.has_value());
+
+    // 5. ParseCoreManifestJson
+    const std::string valid_json =
+        "{\n"
+        "  \"version\": \"1.6.0\",\n"
+        "  \"api_version\": 26,\n"
+        "  \"url\": \"https://git.123213.xyz/xxmod/TSplugins/raw/refs/heads/master/GameStatus/release/core_win64.dll\",\n"
+        "  \"sha256\": \"BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD\"\n"
+        "}";
+    const auto parsed_manifest = ParseCoreManifestJson(valid_json);
+    EXPECT_TRUE(parsed_manifest.has_value());
+    EXPECT_EQ(parsed_manifest->version, std::string("1.6.0"));
+    EXPECT_EQ(parsed_manifest->api_version, 26);
+    EXPECT_EQ(
+        parsed_manifest->sha256,
+        std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
+    EXPECT_TRUE(!ParseCoreManifestJson("{\"version\":\"1.0\",\"sha256\":\"123\"}").has_value());
+
+    // 6. Config 对 auto_update_core / core_manifest_url 的默认与自定义解析
+    const PluginConfig def = MakeTestConfig();
+    EXPECT_EQ(def.auto_update_core, true);
+    EXPECT_TRUE(!def.core_manifest_url.empty());
+    const PluginConfig custom_upd = ParseConfigString(
+        "[General]\n"
+        "auto_update_core=false\n"
+        "core_manifest_url=https://example.com/manifest.json\n");
+    EXPECT_EQ(custom_upd.auto_update_core, false);
+    EXPECT_EQ(custom_upd.core_manifest_url, std::string("https://example.com/manifest.json"));
+
+    // 7. Release 产物一致性冒烟校验（manifest.json 与 core_win64.dll SHA-256 必须匹配）
+    bool verified_release = false;
+    for (const auto& rel_dir : {
+             std::filesystem::path("release"),
+             std::filesystem::path("GameStatus/release"),
+             std::filesystem::path("d:/Code/TSplugins/GameStatus/release")}) {
+        const std::filesystem::path manifest_path = rel_dir / "manifest.json";
+        const std::filesystem::path dll_path = rel_dir / "core_win64.dll";
+        if (std::filesystem::exists(manifest_path, ec) && std::filesystem::exists(dll_path, ec)) {
+            std::ifstream ifs(manifest_path, std::ios::binary);
+            std::string json((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+            const auto rel_manifest = ParseCoreManifestJson(json);
+            EXPECT_TRUE(rel_manifest.has_value());
+            if (rel_manifest.has_value()) {
+                EXPECT_EQ(rel_manifest->version, std::string("1.5.0"));
+                EXPECT_EQ(rel_manifest->api_version, 26);
+                const std::string actual_sha = ComputeFileSha256Hex(dll_path);
+                EXPECT_EQ(actual_sha, rel_manifest->sha256);
+                verified_release = true;
+            }
+            break;
+        }
+    }
+    EXPECT_TRUE(verified_release);
+}
+
 } // namespace
 
 int main() {
@@ -840,6 +948,7 @@ int main() {
     TestRemoteRulesMerge();
     TestIdleAway();
     TestLocalSteamReadOnlySmoke();
+    TestAbSlotAndManifest();
 
     std::cout << "单元测试汇总: PASS=" << g_passed << ", FAIL=" << g_failed << "\n";
     return g_failed == 0 ? 0 : 1;

@@ -27,4 +27,11 @@ std::optional<std::string> FormatGameNickname(
     size_t max_code_points,
     bool use_ellipsis);
 
+/// 若 nickname 已包含按 format_template 拼接出的当前游戏标签（例如 "[CS2]张三" 或 "[CS2][CS2]张三"），
+/// 则剥离最外层重复的标签以恢复原昵称（剥离后若为空则保留原串避免空昵称）。
+std::string StripFormattedGameTag(
+    std::string_view nickname,
+    std::string_view game_name,
+    std::string_view format_template);
+
 } // namespace ts3steam

@@ -64,6 +64,7 @@ public:
     std::map<uint64_t, Server> servers;
     std::vector<std::pair<uint64_t, std::string>> set_calls;
     std::vector<std::string> logs;
+    std::optional<ts3steam::PersistedNickState> persisted_state;
 
     uint64_t GetCurrentServerConnectionHandlerID() override {
         return active_schid;
@@ -98,6 +99,18 @@ public:
 
     void LogWarn(const std::string& msg) override {
         logs.push_back("[WARN] " + msg);
+    }
+
+    void SavePersistedNickState(const ts3steam::PersistedNickState& state) override {
+        persisted_state = state;
+    }
+
+    std::optional<ts3steam::PersistedNickState> LoadPersistedNickState() override {
+        return persisted_state;
+    }
+
+    void ClearPersistedNickState() override {
+        persisted_state.reset();
     }
 };
 
@@ -607,6 +620,56 @@ void TestProcessDetector() {
     EXPECT_TRUE(m_wps_ppt_over_wps.has_value());
     EXPECT_EQ(*m_wps_ppt_over_wps, std::string("PPT"));
 
+    // 类魂游戏 Aliases 与 ProcessAliases（含黑魂 / 影之刃零，且优先级高于 Adobe/IDE/AI/Office）
+    for (const auto& [appid, expected] : {
+             std::pair{uint32_t(211420), "黑魂1"},
+             std::pair{uint32_t(570940), "黑魂1"},
+             std::pair{uint32_t(236430), "黑魂2"},
+             std::pair{uint32_t(335300), "黑魂2"},
+             std::pair{uint32_t(374320), "黑魂3"},
+             std::pair{uint32_t(1245620), "法环"},
+             std::pair{uint32_t(2622380), "法环:黑夜君临"},
+             std::pair{uint32_t(814380), "只狼"},
+             std::pair{uint32_t(4115450), "影之刃零"},
+             std::pair{uint32_t(1627720), "匹诺曹"},
+             std::pair{uint32_t(485510), "仁王"},
+             std::pair{uint32_t(1325200), "仁王2"},
+             std::pair{uint32_t(3681010), "仁王3"},
+             std::pair{uint32_t(1448440), "卧龙"},
+             std::pair{uint32_t(1501750), "堕落之主"},
+             std::pair{uint32_t(2277560), "明末:渊虚之羽"},
+             std::pair{uint32_t(2680010), "卡赞"},
+             std::pair{uint32_t(2407270), "无限机兵"},
+             std::pair{uint32_t(367520), "空洞骑士"},
+             std::pair{uint32_t(1030300), "丝之歌"},
+             std::pair{uint32_t(1809540), "九日"},
+             std::pair{uint32_t(617290), "遗迹"},
+             std::pair{uint32_t(1282100), "遗迹2"},
+             std::pair{uint32_t(678960), "噬血代码"},
+             std::pair{uint32_t(1343240), "记忆边境"},
+             std::pair{uint32_t(1110910), "致命躯壳"}}) {
+        EXPECT_EQ(def.aliases.at(appid), std::string(expected));
+    }
+
+    for (const auto& [exe, expected] : {
+             std::pair{"ProjectPBZ-Win64-Shipping.exe", "影之刃零"},
+             std::pair{"PBZ.exe", "影之刃零"},
+             std::pair{"eldenring.exe", "法环"},
+             std::pair{"sekiro.exe", "只狼"},
+             std::pair{"DarkSoulsIII.exe", "黑魂3"},
+             std::pair{"DarkSoulsII.exe", "黑魂2"},
+             std::pair{"DarkSoulsRemastered.exe", "黑魂1"},
+             std::pair{"DARKSOULS.exe", "黑魂1"}}) {
+        auto m_souls = MatchRunningProcessAlias({exe}, def.process_aliases);
+        EXPECT_TRUE(m_souls.has_value());
+        EXPECT_EQ(*m_souls, std::string(expected));
+    }
+
+    auto m_souls_over_ide = MatchRunningProcessAlias(
+        {"Code.exe", "WINWORD.EXE", "ProjectPBZ-Win64-Shipping.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_souls_over_ide.has_value());
+    EXPECT_EQ(*m_souls_over_ide, std::string("影之刃零"));
+
     // 进程枚举只读自检
     const auto procs = EnumerateRunningProcessNames();
     EXPECT_TRUE(!procs.empty());
@@ -749,6 +812,25 @@ void TestRemoteRulesMerge() {
                 {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(df.has_value());
             EXPECT_EQ(*df, std::string("三角洲"));
+            EXPECT_EQ(repo_rules.aliases.at(570940), std::string("黑魂1"));
+            EXPECT_EQ(repo_rules.aliases.at(335300), std::string("黑魂2"));
+            EXPECT_EQ(repo_rules.aliases.at(374320), std::string("黑魂3"));
+            EXPECT_EQ(repo_rules.aliases.at(1245620), std::string("法环"));
+            EXPECT_EQ(repo_rules.aliases.at(2622380), std::string("法环:黑夜君临"));
+            EXPECT_EQ(repo_rules.aliases.at(814380), std::string("只狼"));
+            EXPECT_EQ(repo_rules.aliases.at(4115450), std::string("影之刃零"));
+            EXPECT_EQ(repo_rules.aliases.at(1627720), std::string("匹诺曹"));
+            EXPECT_EQ(repo_rules.aliases.at(2277560), std::string("明末:渊虚之羽"));
+            EXPECT_EQ(repo_rules.aliases.at(3681010), std::string("仁王3"));
+            EXPECT_EQ(repo_rules.aliases.at(1030300), std::string("丝之歌"));
+            auto pbz = MatchRunningProcessAlias(
+                {"ProjectPBZ-Win64-Shipping.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(pbz.has_value());
+            EXPECT_EQ(*pbz, std::string("影之刃零"));
+            auto er = MatchRunningProcessAlias(
+                {"Code.exe", "eldenring.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(er.has_value());
+            EXPECT_EQ(*er, std::string("法环"));
             break;
         }
     }
@@ -950,7 +1032,7 @@ void TestAbSlotAndManifest() {
             const auto rel_manifest = ParseCoreManifestJson(json);
             EXPECT_TRUE(rel_manifest.has_value());
             if (rel_manifest.has_value()) {
-                EXPECT_EQ(rel_manifest->version, std::string("1.5.1"));
+                EXPECT_EQ(rel_manifest->version, std::string("1.5.2"));
                 EXPECT_EQ(rel_manifest->api_version, 26);
                 const std::string actual_sha = ComputeFileSha256Hex(dll_path);
                 EXPECT_EQ(actual_sha, rel_manifest->sha256);
@@ -963,6 +1045,153 @@ void TestAbSlotAndManifest() {
 }
 
 } // namespace
+
+void TestReconnectAndCrashRecovery() {
+    using namespace ts3steam;
+
+    // 1. StripFormattedGameTag 幂等剥离校验
+    EXPECT_EQ(StripFormattedGameTag("[CS2]张三", "CS2", "[{game}]{name}"), std::string("张三"));
+    EXPECT_EQ(StripFormattedGameTag("[CS2][CS2]张三", "CS2", "[{game}]{name}"), std::string("张三"));
+    EXPECT_EQ(StripFormattedGameTag("[CS2]张三1", "CS2", "[{game}]{name}"), std::string("张三1"));
+    EXPECT_EQ(StripFormattedGameTag("[VIP]张三", "CS2", "[{game}]{name}"), std::string("[VIP]张三"));
+    EXPECT_EQ(StripFormattedGameTag("张三 - CS2", "CS2", "{name} - {game}"), std::string("张三"));
+
+    PluginConfig cfg = MakeTestConfig();
+
+    // 2. 掉线后以相同带前缀昵称自动重连 -> 不得叠写为 [CS2][CS2]张三
+    {
+        MockClientBridge bridge;
+        bridge.active_schid = 1;
+        bridge.servers[1] = {true, "张三"};
+        StateController ctrl(bridge, cfg);
+
+        ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("[CS2]张三"));
+
+        bridge.servers[1].connected = false;
+        ctrl.OnConnectStatusChanged(1, false);
+
+        bridge.servers[1].connected = true;
+        bridge.servers[1].nickname = "[CS2]张三";
+        ctrl.OnConnectStatusChanged(1, true);
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("[CS2]张三"));
+
+        ctrl.OnGameDetected(std::nullopt);
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+    }
+
+    // 3. 掉线重连碰撞后缀 ([CS2]张三1) -> 保持 [CS2]张三1，切游戏变成 [黑魂3]张三1
+    {
+        MockClientBridge bridge;
+        bridge.active_schid = 1;
+        bridge.servers[1] = {true, "张三"};
+        StateController ctrl(bridge, cfg);
+
+        ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+        bridge.servers[1].connected = false;
+        ctrl.OnConnectStatusChanged(1, false);
+
+        bridge.servers[1].connected = true;
+        bridge.servers[1].nickname = "[CS2]张三1";
+        ctrl.OnConnectStatusChanged(1, true);
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("[CS2]张三1"));
+
+        ctrl.OnGameDetected(ActiveGame{374320, "黑魂3"});
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("[黑魂3]张三1"));
+    }
+
+    // 4. 掉线期间切游戏 ([CS2]张三 -> 重连时运行 黑魂3) -> 变成 [黑魂3]张三，不能出现 [黑魂3][CS2]张三
+    {
+        MockClientBridge bridge;
+        bridge.active_schid = 1;
+        bridge.servers[1] = {true, "张三"};
+        StateController ctrl(bridge, cfg);
+
+        ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+        bridge.servers[1].connected = false;
+        ctrl.OnConnectStatusChanged(1, false);
+
+        ctrl.OnGameDetected(ActiveGame{374320, "黑魂3"});
+        bridge.servers[1].connected = true;
+        bridge.servers[1].nickname = "[CS2]张三";
+        ctrl.OnConnectStatusChanged(1, true);
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("[黑魂3]张三"));
+
+        ctrl.OnGameDetected(std::nullopt);
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+    }
+
+    // 5. 掉线期间关闭游戏 -> 重连后自动恢复原昵称
+    {
+        MockClientBridge bridge;
+        bridge.active_schid = 1;
+        bridge.servers[1] = {true, "张三"};
+        StateController ctrl(bridge, cfg);
+
+        ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+        bridge.servers[1].connected = false;
+        ctrl.OnConnectStatusChanged(1, false);
+
+        ctrl.OnGameDetected(std::nullopt);
+        bridge.servers[1].connected = true;
+        bridge.servers[1].nickname = "[CS2]张三";
+        ctrl.OnConnectStatusChanged(1, true);
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+    }
+
+    // 6. TS3 闪退/重启（新建 StateController，依赖磁盘持久化）
+    {
+        MockClientBridge bridge;
+        bridge.active_schid = 1;
+        bridge.servers[1] = {true, "张三"};
+        {
+            StateController old_ctrl(bridge, cfg);
+            old_ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+            EXPECT_TRUE(bridge.persisted_state.has_value());
+        }
+
+        // 重启后仍在玩 CS2 -> 维持 [CS2]张三，退出游戏恢复 张三
+        {
+            StateController restarted_ctrl(bridge, cfg);
+            restarted_ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+            EXPECT_EQ(bridge.servers[1].nickname, std::string("[CS2]张三"));
+            restarted_ctrl.OnGameDetected(std::nullopt);
+            EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+        }
+
+        // 重启前状态重新落盘，重启后切换为法环 -> [法环]张三
+        bridge.servers[1].nickname = "[CS2]张三";
+        bridge.persisted_state = PersistedNickState{"张三", "[CS2]张三"};
+        {
+            StateController restarted_ctrl(bridge, cfg);
+            restarted_ctrl.OnGameDetected(ActiveGame{1245620, "法环"});
+            EXPECT_EQ(bridge.servers[1].nickname, std::string("[法环]张三"));
+            restarted_ctrl.OnGameDetected(std::nullopt);
+            EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+        }
+
+        // 重启前状态重新落盘，重启后未运行游戏 -> 自动清理为 张三
+        bridge.servers[1].nickname = "[CS2]张三";
+        bridge.persisted_state = PersistedNickState{"张三", "[CS2]张三"};
+        {
+            StateController restarted_ctrl(bridge, cfg);
+            restarted_ctrl.OnGameDetected(std::nullopt);
+            EXPECT_EQ(bridge.servers[1].nickname, std::string("张三"));
+            EXPECT_TRUE(!bridge.persisted_state.has_value());
+        }
+    }
+
+    // 7. 即使无任何缓存与持久化，已叠写为 [CS2][CS2]张三 也能自愈恢复成 [CS2]张三
+    {
+        MockClientBridge bridge;
+        bridge.active_schid = 1;
+        bridge.servers[1] = {true, "[CS2][CS2]张三"};
+        StateController ctrl(bridge, cfg);
+
+        ctrl.OnGameDetected(ActiveGame{730, "CS2"});
+        EXPECT_EQ(bridge.servers[1].nickname, std::string("[CS2]张三"));
+    }
+}
 
 int main() {
 #ifdef _WIN32
@@ -978,6 +1207,7 @@ int main() {
     TestIdleAway();
     TestLocalSteamReadOnlySmoke();
     TestAbSlotAndManifest();
+    TestReconnectAndCrashRecovery();
 
     std::cout << "单元测试汇总: PASS=" << g_passed << ", FAIL=" << g_failed << "\n";
     return g_failed == 0 ? 0 : 1;

@@ -202,4 +202,61 @@ std::optional<std::string> FormatGameNickname(
     return result;
 }
 
+std::string StripFormattedGameTag(
+    std::string_view nickname,
+    std::string_view game_name,
+    std::string_view format_template) {
+    const std::string_view clean_game = TrimAsciiWhitespace(game_name);
+    if (nickname.empty() || clean_game.empty()) {
+        return std::string(nickname);
+    }
+
+    constexpr std::string_view kDefaultFormat = "[{game}]{name}";
+    constexpr std::string_view kGameTag = "{game}";
+    constexpr std::string_view kNameTag = "{name}";
+
+    std::string_view tpl = format_template;
+    size_t game_pos = tpl.find(kGameTag);
+    size_t name_pos = tpl.find(kNameTag);
+    if (game_pos == std::string_view::npos || name_pos == std::string_view::npos) {
+        tpl = kDefaultFormat;
+        game_pos = tpl.find(kGameTag);
+        name_pos = tpl.find(kNameTag);
+    }
+
+    std::string prefix;
+    std::string suffix;
+    if (game_pos < name_pos) {
+        const size_t after_game = game_pos + kGameTag.size();
+        prefix.append(tpl.substr(0, game_pos));
+        prefix.append(clean_game);
+        prefix.append(tpl.substr(after_game, name_pos - after_game));
+        suffix.append(tpl.substr(name_pos + kNameTag.size()));
+    } else {
+        const size_t after_name = name_pos + kNameTag.size();
+        prefix.append(tpl.substr(0, name_pos));
+        suffix.append(tpl.substr(after_name, game_pos - after_name));
+        suffix.append(clean_game);
+        suffix.append(tpl.substr(game_pos + kGameTag.size()));
+    }
+
+    if (prefix.empty() && suffix.empty()) {
+        return std::string(nickname);
+    }
+
+    std::string_view cur = nickname;
+    while (cur.size() > prefix.size() + suffix.size()) {
+        const bool match_prefix =
+            prefix.empty() || cur.substr(0, prefix.size()) == prefix;
+        const bool match_suffix =
+            suffix.empty() || cur.substr(cur.size() - suffix.size()) == suffix;
+        if (!match_prefix || !match_suffix) {
+            break;
+        }
+        cur.remove_prefix(prefix.size());
+        cur.remove_suffix(suffix.size());
+    }
+    return std::string(cur);
+}
+
 } // namespace ts3steam

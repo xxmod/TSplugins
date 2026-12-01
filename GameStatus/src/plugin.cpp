@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -19,6 +20,7 @@
 #include "ts3_functions.h"
 #include "plugin.h"
 
+#include "ab_slot.hpp"
 #include "config.hpp"
 #include "core_updater.hpp"
 #include "idle_detector.hpp"
@@ -30,7 +32,7 @@
 namespace {
 
 constexpr int kPluginApiVersion = 26;
-constexpr const char* kPluginVersion = "1.5.1";
+constexpr const char* kPluginVersion = "1.5.2";
 constexpr UINT kMsgSteamChanged = WM_APP + 101;
 constexpr UINT kMsgInitialSync = WM_APP + 102;
 constexpr UINT kMsgRemoteRulesUpdated = WM_APP + 103;
@@ -52,6 +54,7 @@ HWND g_msg_hwnd = nullptr;
 HMODULE g_module_handle = nullptr;
 std::filesystem::path g_config_path;
 std::filesystem::path g_remote_cache_path;
+std::filesystem::path g_last_nick_state_path;
 
 struct UpdateFeedback {
     bool manual = false;
@@ -128,6 +131,53 @@ public:
         if (g_ts3_functions.logMessage) {
             g_ts3_functions.logMessage(msg.c_str(), LogLevel_WARNING, "SteamGameStatus", 0);
         }
+    }
+
+    void SavePersistedNickState(const ts3steam::PersistedNickState& state) override {
+        if (g_last_nick_state_path.empty()) {
+            return;
+        }
+        const std::string content =
+            "base=" + state.base_nickname + "\napplied=" + state.applied_nickname + "\n";
+        (void)ts3steam::AtomicWriteBytes(
+            g_last_nick_state_path,
+            reinterpret_cast<const uint8_t*>(content.data()),
+            content.size());
+    }
+
+    std::optional<ts3steam::PersistedNickState> LoadPersistedNickState() override {
+        std::error_code ec;
+        if (g_last_nick_state_path.empty() || !std::filesystem::exists(g_last_nick_state_path, ec)) {
+            return std::nullopt;
+        }
+        std::ifstream ifs(g_last_nick_state_path, std::ios::binary);
+        if (!ifs.is_open()) {
+            return std::nullopt;
+        }
+        ts3steam::PersistedNickState parsed;
+        std::string line;
+        while (std::getline(ifs, line)) {
+            if (!line.empty() && line.back() == '\r') {
+                line.pop_back();
+            }
+            if (line.rfind("base=", 0) == 0) {
+                parsed.base_nickname = line.substr(5);
+            } else if (line.rfind("applied=", 0) == 0) {
+                parsed.applied_nickname = line.substr(8);
+            }
+        }
+        if (parsed.base_nickname.empty() || parsed.applied_nickname.empty()) {
+            return std::nullopt;
+        }
+        return parsed;
+    }
+
+    void ClearPersistedNickState() override {
+        if (g_last_nick_state_path.empty()) {
+            return;
+        }
+        std::error_code ec;
+        std::filesystem::remove(g_last_nick_state_path, ec);
     }
 };
 
@@ -479,6 +529,7 @@ int ts3plugin_init() {
     }
     g_config_path = base_cfg_dir / "plugins" / "steam_game_status.ini";
     g_remote_cache_path = base_cfg_dir / "plugins" / "steam_game_status_remote_rules.ini";
+    g_last_nick_state_path = base_cfg_dir / "plugins" / "steam_game_status_last_nick.ini";
 
     ts3steam::PluginConfig cfg = LoadEffectiveConfig();
     const bool auto_update = cfg.auto_update_rules && !cfg.rules_url.empty();

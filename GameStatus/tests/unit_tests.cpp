@@ -582,11 +582,30 @@ void TestProcessDetector() {
              std::pair{"Cursor.exe", "Cursor"},
              std::pair{"Trae.exe", "Trae"},
              std::pair{"Trae CN.exe", "Trae"},
-             std::pair{"WorkBuddy.exe", "WorkBuddy"}}) {
+             std::pair{"WorkBuddy.exe", "WorkBuddy"},
+             std::pair{"WINWORD.EXE", "Word"},
+             std::pair{"POWERPNT.EXE", "PPT"},
+             std::pair{"EXCEL.EXE", "Excel"},
+             std::pair{"wpp.exe", "PPT"},
+             std::pair{"et.exe", "Excel"},
+             std::pair{"wps.exe", "Word"}}) {
         auto m_ide = MatchRunningProcessAlias({exe}, def.process_aliases);
         EXPECT_TRUE(m_ide.has_value());
         EXPECT_EQ(*m_ide, std::string(expected));
     }
+
+    // 办公软件最低优先级校验
+    auto m_ai_over_office_1 = MatchRunningProcessAlias({"WINWORD.EXE", "codex.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ai_over_office_1.has_value());
+    EXPECT_EQ(*m_ai_over_office_1, std::string("Codex"));
+
+    auto m_ai_over_office_2 = MatchRunningProcessAlias({"wps.exe", "Antigravity.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ai_over_office_2.has_value());
+    EXPECT_EQ(*m_ai_over_office_2, std::string("Antigravity"));
+
+    auto m_wps_ppt_over_wps = MatchRunningProcessAlias({"wps.exe", "wpp.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_wps_ppt_over_wps.has_value());
+    EXPECT_EQ(*m_wps_ppt_over_wps, std::string("PPT"));
 
     // 进程枚举只读自检
     const auto procs = EnumerateRunningProcessNames();
@@ -707,7 +726,13 @@ void TestRemoteRulesMerge() {
                      std::pair{"Cursor.exe", "Cursor"},
                      std::pair{"Trae.exe", "Trae"},
                      std::pair{"Trae CN.exe", "Trae"},
-                     std::pair{"WorkBuddy.exe", "WorkBuddy"}}) {
+                     std::pair{"WorkBuddy.exe", "WorkBuddy"},
+                     std::pair{"WINWORD.EXE", "Word"},
+                     std::pair{"POWERPNT.EXE", "PPT"},
+                     std::pair{"EXCEL.EXE", "Excel"},
+                     std::pair{"wpp.exe", "PPT"},
+                     std::pair{"et.exe", "Excel"},
+                     std::pair{"wps.exe", "Word"}}) {
                 auto ide = MatchRunningProcessAlias({exe}, repo_rules.process_aliases);
                 EXPECT_TRUE(ide.has_value());
                 EXPECT_EQ(*ide, std::string(expected));
@@ -716,6 +741,10 @@ void TestRemoteRulesMerge() {
                 {"Antigravity.exe", "Code.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(repo_ide_over_ai.has_value());
             EXPECT_EQ(*repo_ide_over_ai, std::string("VS Code"));
+            auto repo_ai_over_office = MatchRunningProcessAlias(
+                {"WINWORD.EXE", "codex.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(repo_ai_over_office.has_value());
+            EXPECT_EQ(*repo_ai_over_office, std::string("Codex"));
             auto df = MatchRunningProcessAlias(
                 {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(df.has_value());
@@ -921,7 +950,7 @@ void TestAbSlotAndManifest() {
             const auto rel_manifest = ParseCoreManifestJson(json);
             EXPECT_TRUE(rel_manifest.has_value());
             if (rel_manifest.has_value()) {
-                EXPECT_EQ(rel_manifest->version, std::string("1.5.0"));
+                EXPECT_EQ(rel_manifest->version, std::string("1.5.1"));
                 EXPECT_EQ(rel_manifest->api_version, 26);
                 const std::string actual_sha = ComputeFileSha256Hex(dll_path);
                 EXPECT_EQ(actual_sha, rel_manifest->sha256);

@@ -258,7 +258,14 @@ std::string DefaultConfigContent() {
         "Antigravity.exe=Antigravity\n"
         "WorkBuddy.exe=WorkBuddy\n"
         "claude.exe=Claude Code\n"
-        "codex.exe=Codex\n";
+        "codex.exe=Codex\n"
+        "; --- 办公软件 (最低优先级) ---\n"
+        "WINWORD.EXE=Word\n"
+        "POWERPNT.EXE=PPT\n"
+        "EXCEL.EXE=Excel\n"
+        "wpp.exe=PPT\n"
+        "et.exe=Excel\n"
+        "wps.exe=Word\n";
 }
 
 namespace {

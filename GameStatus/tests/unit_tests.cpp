@@ -556,6 +556,19 @@ void TestProcessDetector() {
     EXPECT_TRUE(m_ide_prio.has_value());
     EXPECT_EQ(*m_ide_prio, std::string("LOL"));
 
+    // IDE 优先级高于 AI 工具
+    auto m_ide_over_ai_1 = MatchRunningProcessAlias({"Antigravity.exe", "Code.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ide_over_ai_1.has_value());
+    EXPECT_EQ(*m_ide_over_ai_1, std::string("VS Code"));
+
+    auto m_ide_over_ai_2 = MatchRunningProcessAlias({"WorkBuddy.exe", "idea64.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ide_over_ai_2.has_value());
+    EXPECT_EQ(*m_ide_over_ai_2, std::string("IDEA"));
+
+    auto m_ide_over_ai_3 = MatchRunningProcessAlias({"Antigravity.exe", "Antigravity IDE.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ide_over_ai_3.has_value());
+    EXPECT_EQ(*m_ide_over_ai_3, std::string("Antigravity IDE"));
+
     for (const auto& [exe, expected] : {
              std::pair{"devenv.exe", "VS"},
              std::pair{"Code.exe", "VS Code"},
@@ -697,6 +710,10 @@ void TestRemoteRulesMerge() {
                 EXPECT_TRUE(ide.has_value());
                 EXPECT_EQ(*ide, std::string(expected));
             }
+            auto repo_ide_over_ai = MatchRunningProcessAlias(
+                {"Antigravity.exe", "Code.exe"}, repo_rules.process_aliases);
+            EXPECT_TRUE(repo_ide_over_ai.has_value());
+            EXPECT_EQ(*repo_ide_over_ai, std::string("VS Code"));
             auto df = MatchRunningProcessAlias(
                 {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(df.has_value());

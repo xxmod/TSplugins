@@ -532,10 +532,46 @@ void TestProcessDetector() {
         EXPECT_EQ(*m_gta6, std::string("GTA6"));
     }
 
-    // 优先级校验：同时开着 PS 和 LOL 时优先显示 LOL
+    const std::pair<const char*, const char*> bf_cases[] = {
+        {"bf3.exe", "战地3"},
+        {"bf4.exe", "战地4"},
+        {"bfh.exe", "战地:硬仗"},
+        {"bf1.exe", "战地1"},
+        {"bfv.exe", "战地5"},
+        {"BF2042.exe", "战地2042"},
+        {"bf6.exe", "战地6"},
+    };
+    for (const auto& [exe, expected] : bf_cases) {
+        auto m_bf = MatchRunningProcessAlias({exe}, def.process_aliases);
+        EXPECT_TRUE(m_bf.has_value());
+        EXPECT_EQ(*m_bf, std::string(expected));
+    }
+
+    // 优先级校验：同时开着 PS 和 LOL 时优先显示 LOL；同时开着 IDE 和 LOL 时优先显示 LOL
     auto m_prio = MatchRunningProcessAlias({"Photoshop.exe", "League of Legends.exe"}, def.process_aliases);
     EXPECT_TRUE(m_prio.has_value());
     EXPECT_EQ(*m_prio, std::string("LOL"));
+
+    auto m_ide_prio = MatchRunningProcessAlias({"Antigravity.exe", "League of Legends.exe"}, def.process_aliases);
+    EXPECT_TRUE(m_ide_prio.has_value());
+    EXPECT_EQ(*m_ide_prio, std::string("LOL"));
+
+    for (const auto& [exe, expected] : {
+             std::pair{"devenv.exe", "VS"},
+             std::pair{"Code.exe", "VS Code"},
+             std::pair{"idea64.exe", "IDEA"},
+             std::pair{"Antigravity.exe", "Antigravity"},
+             std::pair{"Antigravity IDE.exe", "Antigravity IDE"},
+             std::pair{"codex.exe", "Codex"},
+             std::pair{"claude.exe", "Claude Code"},
+             std::pair{"Cursor.exe", "Cursor"},
+             std::pair{"Trae.exe", "Trae"},
+             std::pair{"Trae CN.exe", "Trae"},
+             std::pair{"WorkBuddy.exe", "WorkBuddy"}}) {
+        auto m_ide = MatchRunningProcessAlias({exe}, def.process_aliases);
+        EXPECT_TRUE(m_ide.has_value());
+        EXPECT_EQ(*m_ide, std::string(expected));
+    }
 
     // 进程枚举只读自检
     const auto procs = EnumerateRunningProcessNames();
@@ -632,6 +668,34 @@ void TestRemoteRulesMerge() {
                 auto gta6 = MatchRunningProcessAlias({gta6_exe}, repo_rules.process_aliases);
                 EXPECT_TRUE(gta6.has_value());
                 EXPECT_EQ(*gta6, std::string("GTA6"));
+            }
+            for (const auto& [exe, expected] : {
+                     std::pair{"bf3.exe", "战地3"},
+                     std::pair{"bf4.exe", "战地4"},
+                     std::pair{"bfh.exe", "战地:硬仗"},
+                     std::pair{"bf1.exe", "战地1"},
+                     std::pair{"bfv.exe", "战地5"},
+                     std::pair{"BF2042.exe", "战地2042"},
+                     std::pair{"bf6.exe", "战地6"}}) {
+                auto bf = MatchRunningProcessAlias({exe}, repo_rules.process_aliases);
+                EXPECT_TRUE(bf.has_value());
+                EXPECT_EQ(*bf, std::string(expected));
+            }
+            for (const auto& [exe, expected] : {
+                     std::pair{"devenv.exe", "VS"},
+                     std::pair{"Code.exe", "VS Code"},
+                     std::pair{"idea64.exe", "IDEA"},
+                     std::pair{"Antigravity.exe", "Antigravity"},
+                     std::pair{"Antigravity IDE.exe", "Antigravity IDE"},
+                     std::pair{"codex.exe", "Codex"},
+                     std::pair{"claude.exe", "Claude Code"},
+                     std::pair{"Cursor.exe", "Cursor"},
+                     std::pair{"Trae.exe", "Trae"},
+                     std::pair{"Trae CN.exe", "Trae"},
+                     std::pair{"WorkBuddy.exe", "WorkBuddy"}}) {
+                auto ide = MatchRunningProcessAlias({exe}, repo_rules.process_aliases);
+                EXPECT_TRUE(ide.has_value());
+                EXPECT_EQ(*ide, std::string(expected));
             }
             auto df = MatchRunningProcessAlias(
                 {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);

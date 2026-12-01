@@ -522,6 +522,16 @@ void TestProcessDetector() {
     EXPECT_TRUE(m_az.has_value());
     EXPECT_EQ(*m_az, std::string("蓝色星原"));
 
+    for (const char* gta6_exe : {
+             "GTA6.exe",
+             "whiplash-nvidia.exe",
+             "victory.exe",
+             "game_scarlett_master.exe"}) {
+        auto m_gta6 = MatchRunningProcessAlias({gta6_exe}, def.process_aliases);
+        EXPECT_TRUE(m_gta6.has_value());
+        EXPECT_EQ(*m_gta6, std::string("GTA6"));
+    }
+
     // 优先级校验：同时开着 PS 和 LOL 时优先显示 LOL
     auto m_prio = MatchRunningProcessAlias({"Photoshop.exe", "League of Legends.exe"}, def.process_aliases);
     EXPECT_TRUE(m_prio.has_value());
@@ -614,6 +624,15 @@ void TestRemoteRulesMerge() {
             auto az = MatchRunningProcessAlias({"AzurPromilia.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(az.has_value());
             EXPECT_EQ(*az, std::string("蓝色星原"));
+            for (const char* gta6_exe : {
+                     "GTA6.exe",
+                     "whiplash-nvidia.exe",
+                     "victory.exe",
+                     "game_scarlett_master.exe"}) {
+                auto gta6 = MatchRunningProcessAlias({gta6_exe}, repo_rules.process_aliases);
+                EXPECT_TRUE(gta6.has_value());
+                EXPECT_EQ(*gta6, std::string("GTA6"));
+            }
             auto df = MatchRunningProcessAlias(
                 {"DeltaForceClient-Win64-Shipping.exe"}, repo_rules.process_aliases);
             EXPECT_TRUE(df.has_value());

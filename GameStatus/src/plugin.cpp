@@ -32,7 +32,7 @@
 namespace {
 
 constexpr int kPluginApiVersion = 26;
-constexpr const char* kPluginVersion = "1.5.2";
+constexpr const char* kPluginVersion = "1.5.3";
 constexpr UINT kMsgSteamChanged = WM_APP + 101;
 constexpr UINT kMsgInitialSync = WM_APP + 102;
 constexpr UINT kMsgRemoteRulesUpdated = WM_APP + 103;
